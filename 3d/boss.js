@@ -20,6 +20,10 @@
 // REGOLA DEL LIVELLO 0: qui niente batte a tempo. Se un giorno il Boss si lega alla musica, passa da un bersaglio
 // della centralina (3d/centralina.js), mai da musica.* direttamente.
 //
+// IL DJ IN SELLA (dal 3 dic 2026, «Petits Potard» è il remix di «Diggiei»): sul dorso, sopra il terzo spicchio, torna il DJ
+// della tappa 11 (3d/dj.js). Qui solo gli agganci: `sella()` dice dove sta e se il Boss è libero, `boccaDj` apre la bocca
+// mentre il DJ toglie i bassi (e finché è aperta il Boss non comincia attacchi suoi), `stordisci` è il «coupe le son».
+//
 // Assi del modello: +X muso, +Y alto, +Z destra, in metri. Gioco: 1 m = 1000 unità.
 
 import * as THREE from 'three';
@@ -59,6 +63,7 @@ const MUSO_DI_FRONTE = 2600;    // faccia a faccia: quanto sta davanti al giocat
 const DI_SBIECO = 0.75;         // faccia a faccia sta spostato di lato (2,2 m): dritto davanti lo copriva il cavallo di chi guida
 // faccia a faccia SI IMPENNA: testa e primi spicchi salgono (unità di gioco, per giunto) e chi li porta va sui trampoli
 const IMPENNATA = [600, 350, 150];
+const SELLA = 2;                // lo spicchio su cui sta il DJ (il terzo, fra 2,6 e 4 m dal collo: il più alto con il secondo)
 // dove vuole stare rispetto al giocatore (distanza collo − giocatore): alla testa per mordere, alla coda per frustare
 // «fianco» è verso il fondo del corpo: così il Boss sta quasi tutto DAVANTI alla camera e si vede intero, invece di
 // fare da muro accanto a chi guida (a 3000 il corpo copriva un terzo dello schermo)
@@ -116,6 +121,7 @@ export function creaBoss({ scene, posToWorld, gapTo, interpWrap, MAX_SPEED, TRAC
   let morte = 0, finito = false, tEntra = 0, latCd = 0, spinta = 0, corsa = 0;
   let giro = null;              // il dietrofront in corso: { S, sigma, lat0, lat1, R, v0, fine } (+ prevS, prevSigma)
   let mosse = 0, morsi = 0, apertura = 0, tempo = 0, mira = 0, scena = 0, alza = 0;
+  let boccaDj = 0;              // 0…1: quanto il DJ in sella gli fa aprire la bocca («coupe le bass»)
   const visto = { playerX: 0, g: 0 };   // l'ultimo stato del giocatore, per puntargli la testa quando si disegna
 
   const nuovoPiano = (tipo, t) => { piano = { tipo, t }; };
@@ -228,7 +234,7 @@ export function creaBoss({ scene, posToWorld, gapTo, interpWrap, MAX_SPEED, TRAC
     const dl = G.playerX - o.lat, ad = Math.abs(dl), lato = Math.sign(dl) || 1;
     const g = gVero / SCALA;                                    // in misure del corpo
     if (!att) {
-      if (o.atkCd > 0 || ruggito > 0 || stordito > 0) return;
+      if (o.atkCd > 0 || ruggito > 0 || stordito > 0 || boccaDj > 0.05) return;   // a bocca aperta per il DJ aspetta i bassi
       let tipo = null;
       if (o.verso < 0) { if (gVero > DAVANTI + 1500 && gVero < DAVANTI + 8000) tipo = 'fauci'; }
       else if (piano.tipo === 'sorpasso') tipo = null;
@@ -404,7 +410,7 @@ export function creaBoss({ scene, posToWorld, gapTo, interpWrap, MAX_SPEED, TRAC
     const rugge = ruggito > 0 ? Math.sin(Math.PI * limit(1 - ruggito / 1.6, 0, 1)) : 0;
     const n = pezzi.length, onda = (0.04 + 0.1 * rugge) * vel;
     const giu = k => o.state === 'morto' ? dolce((morte - k * 0.1) / 0.45) : 0;      // il costume crolla, un pezzo dopo l'altro
-    apertura += (boccaVoluta(rugge) - apertura) * Math.min(1, dt * 18);
+    apertura += (Math.max(boccaVoluta(rugge), o.state === 'race' ? boccaDj : 0) - apertura) * Math.min(1, dt * 18);
     // «scena»: 0…1 quando fa la sua mossa (dietrofront e faccia a faccia): la camera del gioco si allarga per farcelo stare
     const inScena = o.state === 'race' && (q || o.verso < 0);
     scena += ((inScena ? 1 : 0) - scena) * Math.min(1, dt * 2.5);
@@ -471,8 +477,27 @@ export function creaBoss({ scene, posToWorld, gapTo, interpWrap, MAX_SPEED, TRAC
     return { x: att.dir * 0.9, freno: true };                                              // sbandata: al bordo, e molla
   }
 
+  // LA SELLA, per il DJ: lo spicchio (il DJ ci si aggancia come figlio), la sua distanza dal collo, dove sta lungo pista,
+  // dove sta la bocca (le onde partono da lì), se il Boss è libero (il DJ comincia una mossa solo allora) e dove sta il
+  // giocatore lungo il corpo (null durante il dietrofront)
+  function sella() {
+    const p = pezzi[SELLA];
+    if (!p || o.state === 'fuori') return null;
+    const d = p.d + 0.66 * K;
+    return { nodo: p.nodo, d, pos: giro ? o.pos : avvolgi(o.pos - o.verso * d), bocca: giro ? o.pos : avvolgi(o.pos + o.verso * DAVANTI),
+             vivo: o.state === 'race', libero: o.state === 'race' && !giro && !att && ruggito <= 0 && stordito <= 0,
+             lungo: giro ? null : lungoCorpo(gapTo(o.pos)) };
+  }
+  // «coupe le son»: le manopole del DJ girate tutte, il Boss resta stordito (e incassa di più, come dopo una parata)
+  function stordisci(secondi) {
+    if (o.state !== 'race' || giro) return false;
+    stordito = Math.max(stordito, secondi); att = null; lampo = 0.6; scossa = { t: 0, dir: 1, forza: 1.2 };
+    return true;
+  }
+
   return {
-    o, passo, disegna, entra, esci, ferisci, muori, aTiro, consiglio,
+    o, passo, disegna, entra, esci, ferisci, muori, aTiro, consiglio, sella, stordisci,
+    set boccaDj(v) { boccaDj = limit(v || 0, 0, 1); },
     get attivo() { return o.state !== 'fuori'; },
     get attaccabile() { return o.state === 'race'; },
     get vivo() { return o.state === 'entra' || o.state === 'race'; },

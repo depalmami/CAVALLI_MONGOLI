@@ -200,13 +200,22 @@ export function creaHud(cv) {
   //       affiancati, senza `riga` ognuno ha la sua fila. `sfondo` (un <img> già in caricamento, lo passa la
   //       pagina: l'HUD non sa i percorsi degli asset) copre tutta la tela: solo i bottoni e l'aiuto restano,
   //       niente pannello (è la copertina vera, i titoli (13 nov 2026) sono il primo caso).
+  //       Dal 30 nov `sfondo` può essere anche un <video> (il davanti del gioco: loop, intro, titoli); `riserva` = un altro
+  //       sfondo da mostrare finché il primo non ha un fotogramma (il passaggio intro → titoli senza nero).
+  //       `vuoto` = solo lo sfondo (loop e intro: un tocco qualunque vale l'opzione 0); `invito` = lo sfondo e una scritta
+  //       che lampeggia (PREMI START); `inFila` = i bottoni tutti su una riga in basso (il menu sopra il video dei titoli).
   let rettSchermata = [];
-  function disegnaCover(img, W, H) {                // disegna `img` a riempire W×H, ritagliando il resto (CSS cover)
-    const ir = img.naturalWidth / img.naturalHeight, cr = W / H;
+  // le misure di uno sfondo pronto da disegnare (immagine caricata o video con un fotogramma), altrimenti null
+  const misure = s => !s ? null : s.tagName === 'VIDEO' ? (s.readyState >= 2 && s.videoWidth ? [s.videoWidth, s.videoHeight] : null)
+                                                       : (s.complete && s.naturalWidth ? [s.naturalWidth, s.naturalHeight] : null);
+  function disegnaCover(img, W, H, [iw, ih] = misure(img)) {   // disegna `img` a riempire W×H, ritagliando il resto (CSS cover)
+    const ir = iw / ih, cr = W / H;
     let sw, sh, sx, sy;
-    if (ir > cr) { sh = img.naturalHeight; sw = sh * cr; sx = (img.naturalWidth - sw) / 2; sy = 0; }
-    else { sw = img.naturalWidth; sh = sw / cr; sx = 0; sy = (img.naturalHeight - sh) / 2; }
+    if (ir > cr) { sh = ih; sw = sh * cr; sx = (iw - sw) / 2; sy = 0; }
+    else { sw = iw; sh = sw / cr; sx = 0; sy = (ih - sh) / 2; }
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+    ctx.imageSmoothingEnabled = false;
   }
   function disegnaSchermata(C, S, W, H) {
     const u = H / 1080, px = n => Math.max(8, Math.round(n * u / 8) * 8), sp = n => Math.round(n * u);
@@ -215,13 +224,24 @@ export function creaHud(cv) {
     // il corpo più grande (a passi di 8, per restare nitido) che sta in `max`
     const corpo = (t, size, max) => { while (size > 8 && larg(t, size) > max) size = Math.max(8, size - 8); return size; };
     const scrivi = (t, x, y, size, colore, max) => { t = ascii(t); const c = corpo(t, size, max); testo(t, x, y + (size - c) / 2, c, colore, 'center'); };
-    const conSfondo = C.sfondo && C.sfondo.complete && C.sfondo.naturalWidth;
-    if (conSfondo) {                                 // copertina vera: solo i bottoni, in basso, sopra l'immagine
-      disegnaCover(C.sfondo, W, H);
+    const sfondo = misure(C.sfondo) ? C.sfondo : misure(C.riserva) ? C.riserva : null;
+    if ((C.vuoto || C.invito) && !sfondo) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); rettSchermata = [{ x: 0, y: 0, w: 1, h: 1, i: 0 }]; return; }
+    if (sfondo) {                                    // copertina vera (o il video): solo i bottoni, in basso, sopra l'immagine
+      disegnaCover(sfondo, W, H);
+      if (C.vuoto || C.invito) {                     // il loop, l'intro, i titoli con l'invito: tutta la tela è il bottone
+        rettSchermata = [{ x: 0, y: 0, w: 1, h: 1, i: 0 }];
+        if (C.invito && performance.now() % 1100 < 700) {          // lampeggia a orologio (niente musica: livello zero)
+          const c = corpo(ascii(C.invito), px(40), W * 0.9), y = H - sp(150);
+          testo(ascii(C.invito), W / 2 + Math.max(2, Math.round(5 * u)), y + Math.max(2, Math.round(5 * u)), c, '#000', 'center');
+          testo(ascii(C.invito), W / 2, y, c, MN_ORO, 'center');
+        }
+        if (C.invito && C.note && C.note.length) scrivi(C.note[C.note.length - 1], W / 2, H - sp(60), T.s, BIANCO, W * 0.85);
+        return;
+      }
       const bh = Math.round(T.m + sp(36)), gap2 = sp(16);
-      const gruppi2 = []; C.opzioni.forEach((op, i) => { const g = op.riga ?? i; (gruppi2[g] = gruppi2[g] || []).push({ ...op, i }); });
+      const gruppi2 = []; C.opzioni.forEach((op, i) => { const g = C.inFila ? 0 : op.riga ?? i; (gruppi2[g] = gruppi2[g] || []).push({ ...op, i }); });
       const G2 = gruppi2.filter(Boolean);
-      const pw2 = Math.min(W * 0.7, 900 * u), x02 = W / 2 - pw2 / 2, aiuto2 = sp(50);
+      const pw2 = C.inFila ? W * 0.9 : Math.min(W * 0.7, 900 * u), x02 = W / 2 - pw2 / 2, aiuto2 = sp(50);
       const fasciaY = H - sp(24) - G2.length * (bh + gap2) - aiuto2;
       ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(0, fasciaY, W, H - fasciaY);
       let y2 = H - sp(24) - aiuto2 - G2.length * (bh + gap2) + gap2;
@@ -468,17 +488,25 @@ export function creaHud(cv) {
   // Quando annuncia un attacco la scritta compare DAL LATO DA CUI ARRIVA il colpo e dice cosa fare: PARA o SCHIVA.
   function disegnaBoss(B, W, H, u, T, M, pad, lamp, show) {
     const N = 24, lato = Math.max(6, Math.round(20 * u)), gap = Math.max(2, Math.round(5 * u)), stacco = Math.max(4, Math.round(14 * u));
-    const nome = ascii(B.nome), stato = B.ruggisce ? 'RUGGISCE' : B.stordito ? 'STORDITO!' : 'FASE ' + B.fase + '/3';
+    const nome = ascii(B.nome), stato = B.vu ? 'VOLUME' : B.ruggisce ? 'RUGGISCE' : B.stordito ? 'STORDITO!' : 'FASE ' + B.fase + '/3';
     const wBar = N * (lato + gap) - gap + 2 * stacco, sotto = Math.max(6, Math.round(14 * u));
-    const w = Math.max(wBar, larg(nome, T.m) + larg('STORDITO!', T.s) + pad * 2) + pad * 2, h = pad * 2 + T.m + sotto + lato;
+    // il DJ in sella (B.potards): quattro manopole accanto al nome, rosa da girare, azzurre girate (lampeggiano dopo il «coupe le son»)
+    const rPot = Math.max(4, Math.round(T.m * 0.7)), wPot = B.potards ? B.potards.di * (rPot + gap) + Math.round(16 * u) : 0;
+    const w = Math.max(wBar, larg(nome, T.m) + wPot + larg('STORDITO!', T.s) + pad * 2) + pad * 2, h = pad * 2 + T.m + sotto + lato;
     // al centro; se lo schermo è stretto si sposta a destra del riquadro della tappa invece di coprirlo
     const x = Math.round(Math.max(W / 2 - w / 2, Math.min(bordoSx + 16 * u, W - M - w))), y = show ? M + Math.round(150 * u) : M;
     scatola(x, y, w, h, u);
     testo(nome, x + pad, y + pad, T.m, B.fase >= 3 && lamp ? ROSSO : BIANCO);
+    if (B.potards) {
+      const P = B.potards, x1 = x + pad + larg(nome, T.m) + Math.round(16 * u), y1 = y + pad + Math.round((T.m - rPot) / 2);
+      // dopo il «coupe le son» restano tutte azzurre (girate) finché il DJ non le rimette a posto; spente sul fondo blu non si vedevano
+      for (let i = 0; i < P.di; i++) { ctx.fillStyle = i < P.girate ? (P.riposo && lamp ? BIANCO : '#39d5ff') : '#ff4fb0'; ctx.fillRect(x1 + i * (rPot + gap), y1, rPot, rPot); }
+    }
     testo(stato, x + w - pad, y + pad + (T.m - T.s), T.s, B.stordito && lamp ? BIANCO : GIALLO, 'right');
     const pieni = Math.ceil(B.vita * N - 1e-6), yb = y + pad + T.m + sotto, x0 = x + Math.round((w - wBar) / 2);
     for (let i = 0; i < N; i++) {
-      ctx.fillStyle = i < pieni ? (B.vita < 1 / 3 && lamp ? BIANCO : ROSSO) : SPENTO;
+      // il DJ (B.vu): la barra è un VU-meter, verde, poi giallo, poi rosso in cima
+      ctx.fillStyle = i < pieni ? (B.vu ? (i < N * 0.6 ? '#3ddc5a' : i < N * 0.85 ? GIALLO : ROSSO) : (B.vita < 1 / 3 && lamp ? BIANCO : ROSSO)) : SPENTO;
       ctx.fillRect(x0 + i * (lato + gap) + Math.floor(i / 8) * stacco, yb, lato, lato);
     }
     if (B.avviso && !show) {
@@ -486,7 +514,7 @@ export function creaHud(cv) {
       // di lato sta dalla parte del colpo; di fronte (lato 0) sta al centro, sotto la barra, e si può anche schivare
       const cx = W / 2 + a.lato * W * 0.24, cy = a.lato ? Math.round(H * 0.3) : y + h + Math.round(22 * u);
       testo(s, cx, cy, T.l, veloce ? ROSSO : BIANCO, 'center');
-      testo(a.lato ? (a.parabile ? 'PARA' : 'SCHIVA') : 'PARA O CAMBIA CORSIA', cx, cy + T.l + Math.round(12 * u), T.s, GIALLO, 'center');
+      testo(a.consiglio ? ascii(a.consiglio) : a.lato ? (a.parabile ? 'PARA' : 'SCHIVA') : 'PARA O CAMBIA CORSIA', cx, cy + T.l + Math.round(12 * u), T.s, GIALLO, 'center');
       if (a.lato) {
         const xf = cx + a.lato * (larg(s, T.l) / 2 + tr * 1.5), yf = cy + T.l / 2;
         ctx.fillStyle = veloce ? ROSSO : BIANCO;                // la freccia punta verso il lato del pericolo

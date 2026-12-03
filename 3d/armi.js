@@ -2,7 +2,7 @@
 // vicino al muso. L'arma equipaggiata (curWeapon) si agguanta lì: un punto-mano figlio dell'osso che muove il braccio, così
 // segue il galoppo, la piega della schiena e i colpi presi senza che nessuno la animi a parte.
 //
-// Cosa si vede: se esiste assets/models/armi/<chiave>.glb (chiave = whip, mace, saber, bow) si usa quello; finché manca c'è un
+// Cosa si vede: se esiste assets/models/armi/<chiave>.glb (chiave = whip, mace, saber, bow, motosega) si usa quello; finché manca c'è un
 // segnaposto disegnato qui dentro, in modo che il gioco sia giocabile e il punto-mano si possa tarare. Il GLB va fatto con
 // l'impugnatura nell'ORIGINE e la lunghezza lungo +Y (arco: corda verso -Z, cioè verso il cavaliere); la scala non conta,
 // viene riportata a POSE[chiave].lungo. I pugni non hanno nulla in mano.
@@ -36,6 +36,7 @@ export const POSE = {
   mace:  { lungo: 0.60, alza: 0.30, fuori: 0.30, giro: 1.7, avanti: 0.35 },
   saber: { lungo: 0.85, alza: 0.40, fuori: 0.35, giro: 1.8, avanti: 0.30 },
   bow:   { lungo: 0.95, alza: 0.00, fuori: 0.20, giro: 0.30, avanti: 0.10, vira: -0.7 },
+  motosega: { lungo: 0.90, alza: 0.45, fuori: 0.40, giro: 1.6, avanti: 0.30 },        // tappa 12: la lascia un boscaiolo abbattuto
 };
 
 // ── segnaposto: ogni arma ha l'impugnatura nell'origine e la lunghezza lungo +Y ──
@@ -89,7 +90,14 @@ function arco() {
   const impugnatura = cilindro(0.022, 0.022, 0.12, MAT.cuoio, -0.06); g.add(impugnatura);
   return g;
 }
-const SEGNAPOSTO = { whip: frusta, mace: mazza, saber: sciabola, bow: arco };
+// la motosega finché il GLB non è caricato: corpo arancione e lama grigia
+function motosega() {
+  const g = new THREE.Group();
+  const corpo = pezzo(new THREE.BoxGeometry(0.16, 0.22, 0.2), mat(0xff7a1a, 0.1, 0.6)); corpo.position.y = 0.11; g.add(corpo);
+  const lama = pezzo(new THREE.BoxGeometry(0.02, 0.62, 0.09), MAT.ferro); lama.position.y = 0.52; g.add(lama);
+  return g;
+}
+const SEGNAPOSTO = { whip: frusta, mace: mazza, saber: sciabola, bow: arco, motosega };
 
 // ── la FRECCIA in volo (assets/models/armi/freccia.glb): lunghezza lungo +Y con la punta in su, origine a metà asta (vedi
 // tools/armi/prepara-arma.py). Il volo (`frecce` in horse-racing-3d.html) la vuole con la punta verso +Z, dove lo guarda `lookAt`:

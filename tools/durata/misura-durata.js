@@ -15,7 +15,7 @@ const pausa = ms => new Promise(r => setTimeout(r, ms));
   page.on('console', m => { if (m.type() === 'error' && !/404/.test(m.text())) errori.push(m.text().slice(0, 200)); });
   page.on('pageerror', e => errori.push('PAGEERROR: ' + String(e).slice(0, 300)));
   const t0 = Date.now();
-  await page.goto('http://127.0.0.1:8902/horse-racing-3d.html', { waitUntil: 'domcontentloaded' });
+  await page.goto('http://127.0.0.1:8902/horse-racing-3d.html?attesa=0', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.cm3d && cm3d.game.state === 'titoli', { timeout: 300000 });
   const carica = (Date.now() - t0) / 1000;
   const info = await page.evaluate(() => {

@@ -60,3 +60,24 @@ tools/orecchie/tracce/
 # e sono già codificati negli mp4 di ogni shot; la cache del rumore la scrive Blender nella cartella da cui parte
 trailer/blender/shot/*/f_*.png
 tools/trailer3d/waveletNoiseTile.bin
+trailer/blender/titolo/f_*.png
+trailer/blender/titolo/titolo-horsepower-maxing-alfa.mov
+trailer/blender/titoli/f_*.png
+trailer/blender/titoli/titoli-coda-alfa-leggero.mov
+trailer/blender/didascalie/c_*.png
+trailer/blender/didascalie-nuova/c_*.png
+trailer/blender/didascalie-canzone/c_*.png
+trailer/blender/musica/canzone/*.wav
+trailer/blender/musica/canzone2/*.wav
+trailer/blender/didascalie-canzone2/c_*.png
+trailer/blender/titoli-palio/f_*.png
+trailer/blender/titoli-palio/titoli-coda-alfa-leggero.mov
+trailer/blender/musica/canzone3/*.wav
+trailer/blender/didascalie-canzone3/c_*.png
+trailer/blender/titoli-palio2/f_*.png
+trailer/blender/titoli-palio2/titoli-coda-alfa-leggero.mov
+trailer/blender/titoli-presto/f_*.png
+trailer/blender/titoli-presto/titoli-coda-alfa-leggero.mov
+
+# registrazione del live (564 MB, WeTransfer 2 dic 2026): resta fuori da git
+assets/live/*.wav

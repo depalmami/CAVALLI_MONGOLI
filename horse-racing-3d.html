@@ -233,6 +233,9 @@
       <h2>🤖 Regia — mani libere</h2>
       <label class="spunta"><input type="checkbox" id="ap-on"> Pilota automatico <span class="tasto">O</span></label>
       <label class="spunta"><input type="checkbox" id="free-on"> Modalità libera (niente rivali) <span class="tasto">N</span></label>
+      <div class="bottoni"><button id="dv-loop" title="Il loop dell'orda: aspetta che qualcuno prema">⟲ Loop</button>
+        <button id="dv-intro" title="L'intro, poi i titoli con PREMI START">▶︎ Intro</button>
+        <button id="dv-titoli" title="I titoli con PREMI START">Titoli</button></div>
       <div class="nota">Col pilota il cavallo corre, para e attacca da solo: serve per stare
         alla musica invece che al gioco.</div>
       <div class="nota">🎮 Pad: stick/croce sterza · RT gas · LT freno · X/B attacca ·
@@ -357,6 +360,11 @@ import { creaMondo } from './3d/mondo.js';
 import { creaForesta } from './3d/alberi.js';
 import { creaPaesaggio } from './3d/paesaggio.js';
 import { piazzaBranchi, creaFauna } from './3d/animali.js';
+import { piazzaScenografie, creaScenografie, STERCO, GEYSER, TRANSENNE } from './3d/scenografie.js';
+import { creaBoscaioli, BOSCAIOLI } from './3d/boscaioli.js';
+import { creaDj, DJ } from './3d/dj.js';
+import { creaTuffo, TUFFO } from './3d/tuffo.js';
+import { creaRaccolte, RACCOLTE } from './3d/raccolte.js';
 import { creaAtmosfera } from './3d/atmosfera.js';
 import { creaBoss, BOSS } from './3d/boss.js';
 import { creaBirra, BIRRA } from './3d/birra.js';
@@ -833,6 +841,55 @@ const grassTex   = loadPBR('assets/textures/Grass004/Grass004_1K-JPG');
 // la tela — quindi arriva anche in proiezione, come tutto il resto dell'HUD. Un <img> qualunque va bene: canvas
 // 2D lo disegna appena ha caricato, senza passare da three.js.
 const imgTitoli = new Image(); imgTitoli.src = 'assets/titoli/copertina.jpg';
+
+// IL DAVANTI DEL GIOCO (30 nov 2026): all'apertura il LOOP dell'orda (aspetta che qualcuno prema), poi l'INTRO, poi i
+// TITOLI con «PREMI START», poi il menu. Tre video girati a fotogrammi dalla scena ORDA (tools/titoli-vivi/gira-video.js),
+// disegnati sotto l'HUD come la copertina (così arrivano in proiezione); intanto il mondo del gioco è fermo e non si
+// disegna. Due formati: 2304×768 per la matrice del ledwall, 1920×1080 per tutto il resto (si sceglie dall'aspetto della
+// vista). ?attesa=0 salta tutto e apre il menu sulla copertina, come prima (i banchi di prova). Se un video non si
+// carica si torna alla copertina.
+const davanti = (() => {
+  const spento = new URLSearchParams(location.search).get('attesa') === '0';
+  const SCENE_DAVANTI = new Set(['attesa', 'intro', 'start', 'titoli']);
+  const nuovo = loop => { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.loop = loop; v.preload = 'auto'; return v; };
+  const V = { loop: nuovo(true), intro: nuovo(false), titoli: nuovo(true) };
+  let fmt = null, guasto = false, tocco = 0, nero = false;
+  for (const v of Object.values(V)) v.addEventListener('error', () => {
+    if (!v.getAttribute('src') || guasto) return;
+    guasto = true; console.warn('davanti: video mancante, torno alla copertina', v.src);
+    if (SCENE_DAVANTI.has(game.state)) mostraTitoli();                // il menu sulla copertina, come prima del 30 nov
+  });
+  const formato = () => vista.W / vista.H > 2.2 ? '2304x768' : '1920x1080';
+  function carica() {
+    if (spento) return;
+    const f = formato(); if (f === fmt) return;
+    fmt = f;
+    for (const [k, v] of Object.entries(V)) { v.src = `assets/titoli/video/orda-${k}-${f}.mp4`; v.load(); }
+  }
+  function suona(nome) {
+    carica();
+    for (const [k, v] of Object.entries(V)) if (k !== nome && !v.paused) v.pause();
+    const v = V[nome];
+    if (v.currentTime !== 0) v.currentTime = 0;
+    v.play().catch(() => {});
+    return v;
+  }
+  return {
+    V, carica, suona,
+    get ok() { return !spento && !guasto; },
+    inScena: stato => !spento && !guasto && SCENE_DAVANTI.has(stato),
+    tocco() { tocco = performance.now(); },                     // un tasto, il pad, un clic: per l'inattività sui titoli
+    get fermoDa() { return (performance.now() - tocco) / 1000; },
+    // a ogni fotogramma: fuori dal davanti i video si fermano (e tornano all'inizio, così ripartono senza un fotogramma vecchio)
+    aggiorna(stato) {
+      if (SCENE_DAVANTI.has(stato) && !spento && !guasto) return;
+      for (const v of Object.values(V)) if (!v.paused || v.currentTime !== 0) { v.pause(); v.currentTime = 0; }
+    },
+    get nero() { return nero; }, set nero(b) { nero = b; },
+  };
+})();
+davanti.carica();
+const INATTIVO = 120;                                  // secondi fermi sui titoli o sul menu → si torna al loop
 
 // coda di pista piatta prima del via, così dietro la partenza non c'è il vuoto
 const PRE = 24;   // multiplo di PASSO: i quad restano allineati ai segmenti
@@ -1425,6 +1482,21 @@ const paesaggio = creaPaesaggio({ scene, U: mondo.U, posToWorld, groundAt, roadD
 const posAnimali = piazzaBranchi({ N, SEGMENT_LENGTH, ROAD_WIDTH, tappaInizio, posToWorld, groundAt, roadDist,
                                    libero: paesaggio.libero, occupa: paesaggio.occupa });
 const fauna = creaFauna({ scene, SEGMENT_LENGTH, posizione: posAnimali, groundAt });
+// gli oggetti delle canzoni del live, tappa per tappa (3d/scenografie.js): anche loro PRIMA degli alberi
+const posScenografie = piazzaScenografie({ SEGMENT_LENGTH, ROAD_WIDTH, tappaInizio, posToWorld, groundAt, roadDist,
+                                           libero: paesaggio.libero, occupa: paesaggio.occupa, fiumeAl, branchi: posAnimali.branchi });
+const scenografie = creaScenografie({ scene, posizione: posScenografie });
+// IL TUFFO dai trampolini della tappa 10 (3d/tuffo.js): i trampolini li ha piazzati piazzaScenografie (posScenografie.tuffi)
+const tuffo = creaTuffo({ tuffi: posScenografie.tuffi, gapTo });
+// LE RACCOLTE delle canzoni (3d/raccolte.js): tacos (tappa 5), bomboletta sbloccante (6), rime di riserva (8)
+const raccolte = creaRaccolte({ scene, posToWorld, gapTo, tappaInizio, evento(tipo, d) {
+  if (tipo === 'tacos') { pHealth = Math.min(MAX_HEALTH, pHealth + d.vita); addPopup(player, 1500, d.testo + ' +' + d.vita, d.colore); }
+  else if (tipo === 'sbloccante') { nitro = Math.min(MAX_NITRO, nitro + d.nitro); addPopup(player, 1500, d.testo + ' NITRO', d.colore); }
+  else if (tipo === 'rime') { if (game.type === 'time') game.timeLeft += d.secondi; addPopup(player, 1500, d.testo + (game.type === 'time' ? ' +' + d.secondi + 'S' : ''), d.colore); }
+  shake = Math.max(shake, 0.2);
+} });
+let fortissimoT = 0, scritteRapCd = 0;       // tappa 8 «Il segreto del rap»: le scritte della canzone
+let quotaPrima = 0;                         // la quota del salto al passo di fisica prima: il disegno la interpola
 const atmosfera = creaAtmosfera({ scene, camera, U: mondo.U, groundAt, roadDist, posToWorld, SEGMENT_LENGTH, gher: paesaggio.accampamenti.lista });
 const trees = creaForesta({ scene, N, SEGMENT_LENGTH, ROAD_WIDTH, posToWorld, roadDist, groundAt, tappaDi,
                             distanzaMinima: TREE_CLEARANCE, mondo, libero: paesaggio.libero });   // specie, biomi e blocchi: vedi 3d/alberi.js
@@ -1491,7 +1563,8 @@ const portali = (() => {
     g.strokeStyle = d.arrivo ? '#fff3b0' : '#ffd166'; g.lineWidth = 10; g.strokeRect(8, 8, 1008, 144);
     g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = '900 30px Impact, "Arial Black", sans-serif';
-    g.fillText(d.arrivo ? 'ARRIVO' : (d.k === 0 ? 'PARTENZA' : 'TAPPA ' + (d.k + 1)), 512, 40);
+    // alla partenza, dalla prima canzone («Mongolfiero»): «oltre il confine, oltre il frontiero»
+    g.fillText(d.arrivo ? 'ARRIVO' : (d.k === 0 ? 'PARTENZA - OLTRE IL FRONTIERO' : 'TAPPA ' + (d.k + 1)), 512, 40);
     let fs = 78; g.font = `900 ${fs}px Impact, "Arial Black", sans-serif`;
     const testo = (d.arrivo ? 'KARAKORUM' : TAPPE[d.k].nome).toUpperCase();
     while (g.measureText(testo).width > 960 && fs > 30) { fs -= 4; g.font = `900 ${fs}px Impact, "Arial Black", sans-serif`; }
@@ -1599,6 +1672,14 @@ const rivaliReady = new Promise((res) => {
   tryLoad(0);
 });
 const modelReady = Promise.all([rivaliReady, protaReady]).then(([ok]) => ok);
+// il BOSCAIOLO UMANO della tappa 12 (3d/boscaioli.js): un uomo di cartone che corre a piedi con la motosega. Se manca, restano i cavalli.
+const BOSCAIOLO_UMANO = { url: BOSCAIOLI.umano.url, yaw: BOSCAIOLI.umano.yaw, template: null, clips: [], clip: null };
+const umanoReady = new Promise(res => new GLTFLoader().load(BOSCAIOLO_UMANO.url, gltf => {
+  BOSCAIOLO_UMANO.template = gltf.scene; BOSCAIOLO_UMANO.clips = gltf.animations || [];
+  BOSCAIOLO_UMANO.clip = BOSCAIOLO_UMANO.clips.find(a => /run/i.test(a.name)) || BOSCAIOLO_UMANO.clips[0];
+  console.log('Boscaiolo umano caricato:', BOSCAIOLO_UMANO.url, '· animazioni:', BOSCAIOLO_UMANO.clips.map(a => a.name).join(', '));
+  res(true);
+}, undefined, () => res(false)));
 
 // LOCOMOZIONE realistica: andature legate alla velocità (niente "pattinamento" dei piedi),
 // inclinazione in curva, imbardata in sterzata, beccheggio in accelerazione/frenata
@@ -1958,6 +2039,14 @@ const opponents = RIVAL_DEFS.map((d, i) => ({
   health: 100, hp0: 100, state: 'fuori',      // 'fuori' = non in pista, aspetta di comparire wipeT: 0, atkCd: 1 + i*0.4, laneCd: Math.random()*2, flash: 0,
 }));
 const allActors = [player, ...opponents.map(o => o.actor)];
+// per ogni rivale anche un BOSCAIOLO UMANO (tappa 12): spawnRivali mette in pista quello giusto, il resto del gioco usa o.actor
+umanoReady.then(ok => {
+  if (!ok) return;
+  for (const o of opponents) {
+    o.cavallo = o.actor; o.umano = new HorseActor(0xffffff, BOSCAIOLO_UMANO);
+    o.umano.initModel(); o.umano.setMode(renderMode); o.umano.group.visible = false; allActors.push(o.umano);
+  }
+});
 
 //=========================================================================
 // FISICA — porting 1:1 dell'update() originale (posizione + offset laterale)
@@ -1994,6 +2083,8 @@ let MAX_HEALTH = 100, MAX_NITRO = 100;   // aumentabili con gli upgrade permanen
 const ATK_RANGE = 3200;      // "affiancati" lungo pista (unità mondo)
 const LAT_RANGE = 0.95;      // affiancati lateralmente (unità playerX)
 let pHealth = MAX_HEALTH, nitro = 0, score = 0, kills = 0;
+let spintaVapore = 0;          // secondi di spinta rimasti dal vapore di un geyser (tappa 9, 3d/scenografie.js)
+let ginTonic = 0;              // secondi di GIN TONIC rimasti (lo lascia il DJ battuto, tappa 11, 3d/dj.js)
 // SCUDO = la BARRA PLURIBALL (3d/pluriball.js): ogni rotolo di pluriball raccolto lungo la pista dà PLURIBALL.perRotolo
 // punti, in più della vita. I colpi consumano prima la barra, poi la vita. Non si ricarica da solo e si perde se si muore.
 // Tutti i colpi subiti passano di qui: restituisce il danno che ARRIVA alla vita.
@@ -2035,6 +2126,9 @@ const WEAPONS = {
   mace:  { name: 'Mazza',    icon: '🔨', dmg: 40, reach: 1,   oneShot: false, ranged: false, stun: true,  uses: 8,  color: 0x9aa0a6 },
   saber: { name: 'Sciabola', icon: '🗡', dmg: 60, reach: 1.15,oneShot: true,  ranged: false, stun: false, uses: 5,  color: 0xdfe6ff },
   bow:   { name: 'Arco',     icon: '🏹', dmg: 30, reach: 1,   oneShot: false, ranged: true,  stun: false, uses: 6,  color: 0x8a5a2a },
+  // la MOTOSEGA (tappa 12, «Tronçonneuse»): la prendi abbattendo un boscaiolo — «te la presto» — ed è la più forte,
+  // ma ogni colpo andato a segno toglie un po' di vita anche a te — «attento alle dita» (autolesione)
+  motosega: { name: 'Motosega', icon: '🪚', dmg: 70, reach: 1.15, oneShot: true, ranged: false, stun: false, uses: 6, color: 0xff7a1a, autolesione: 4 },
 };
 function equipWeapon(key) { curWeapon = { ...WEAPONS[key], key }; }
 let curWeapon = { ...WEAPONS.fists, key: 'fists' };
@@ -2096,6 +2190,7 @@ const armi = creaArmi();
 // IL PLURIBALL (3d/pluriball.js): rotoli di pluriball lungo la pista riempiono la BARRA PLURIBALL (lo scudo); finché c'è
 // il protagonista è avvolto nel pluriball, e i colpi consumano prima la barra.
 const pluriball = creaPluriball({ scene, posToWorld, gapTo, TRACK_LENGTH, HORSE_HEIGHT,
+  extra: [{ da: tappaInizio[6], a: tappaInizio[7], n: 6 }],     // tappa 7 «Pluriball»: «c'ho milioni di scorte», 6 rotoli in più
   evento(tipo, punti) {
     if (tipo === 'preso') { addPopup(player, 1500, 'PLURIBALL +' + punti, '#9fdcff'); shake = Math.max(shake, 0.25); }
     else if (tipo === 'scoppia') {
@@ -2104,9 +2199,10 @@ const pluriball = creaPluriball({ scene, posToWorld, gapTo, TRACK_LENGTH, HORSE_
     }
   } });
 // i bersagli del giocatore: i rivali in pista e, nel livello bonus, il Boss
-const bersagli = () => boss.attaccabile ? [...opponents, boss.o] : opponents;
+const bersagli = () => [...opponents, ...(boss.attaccabile ? [boss.o] : []), ...(dj.attaccabile ? [dj.o] : [])];   // + il DJ (tappa 11)
 
 function playerAttack(side) {                 // side: -1 sinistra, +1 destra
+  if (tuffo.inAria) { if (tuffo.faiBomba()) addPopup(player, 1200, 'BOMBA!', '#8fe3ff'); return; }   // in volo: la bomba (3d/tuffo.js)
   if (pAtkCd > 0) return;
   pAtkCd = curWeapon.ranged ? 0.42 : 0.26;
   hud.colpo(musica);          // a tempo? PERFETTO / BUONO sopra il metronomo (il bonus arriva in Fase 6)
@@ -2134,21 +2230,26 @@ function playerAttack(side) {                 // side: -1 sinistra, +1 destra
   }
   if (!best) return;
   // la sciabola abbatte un rivale in un colpo; sul Boss vale doppio e basta
-  const dmg = (curWeapon.oneShot ? (best.boss ? curWeapon.dmg * 2 : 999) : curWeapon.dmg) * (critical ? 2 : 1) * strengthMul;
+  const dmg = (curWeapon.oneShot ? ((best.boss || best.dj) ? curWeapon.dmg * 2 : 999) : curWeapon.dmg) * (critical ? 2 : 1) * strengthMul;
   critical = false;
   if (curWeapon.stun) best.atkCd = Math.max(best.atkCd, 2.4);   // la mazza stordisce
-  const label = curWeapon.oneShot && !best.boss ? 'DECAPITATO!' : (curWeapon.ranged ? '🏹' : null);
+  const label = curWeapon.oneShot && !best.boss && !best.dj ? 'DECAPITATO!' : (curWeapon.ranged ? '🏹' : null);
   if (curWeapon.ranged) {
     // la freccia deve ARRIVARE prima che il bersaglio reagisca
     const o = best;
     frecce.scocca(player, o.actor, () => { if (o.state === 'race') hitOpponent(o, dmg, label); });
   } else {
     hitOpponent(best, dmg, label);
-    fermaImmagine({ fists: 0.03, whip: 0.035, saber: 0.06, mace: 0.07 }[curWeapon.key] || 0.04);
+    fermaImmagine({ fists: 0.03, whip: 0.035, saber: 0.06, mace: 0.07, motosega: 0.08 }[curWeapon.key] || 0.04);
+    if (curWeapon.autolesione && pHealth > curWeapon.autolesione) {          // «attento alle dita»: mai fino a cadere
+      pHealth -= curWeapon.autolesione; player.flashHit();
+      addPopup(player, 1300, 'ATTENTO ALLE DITA!', '#ff9a3c');
+    }
   }
   if (isFinite(curWeapon.uses) && --curWeapon.uses <= 0) equipWeapon('fists');   // arma esaurita
 }
 function playerKick() {
+  if (tuffo.inAria) { if (tuffo.faiBomba()) addPopup(player, 1200, 'BOMBA!', '#8fe3ff'); return; }
   if (pAtkCd > 0) return; pAtkCd = 0.34;
   hud.colpo(musica);
   player.attacca(0);        // sgroppata: il calcio si vede anche a vuoto
@@ -2179,7 +2280,14 @@ function playerKick() {
 function hitOpponent(o, dmg, label) {
   { const t = performance.now()/1000; combo = t - comboT < 2.5 ? combo + 1 : 1; comboT = t; }   // colpi di fila
   // il Boss ha le sue fasi e non cade come un rivale: il danno lo conta lui (zero mentre ruggisce)
-  if (o.boss) { dmg = boss.ferisci(dmg); if (!dmg) { addPopup(o, 900, 'RUGGISCE!', '#9fdcff'); return; } }
+  if (o.boss) { dmg = boss.ferisci(dmg); if (!dmg) { addPopup(o, 900, 'RUGGISCE!', '#9fdcff'); return; }
+    // «tourne les petits potards»: colpito all'altezza del DJ in sella, gira una manopola; tutte e quattro = «coupe le son»
+    const pt = dj.potard(boss.sella());
+    if (pt) {
+      addPopup(o, 1300, 'POTARD ' + pt.girate + '/' + pt.di, '#ff4fb0');
+      if (pt.tutte && boss.stordisci(DJ.sella.stordisce)) { hud.notifica('COUPE LE SON!', 'IL COCCODRILLO E STORDITO', { x: 0.5, y: 0.3 }); shake = Math.max(shake, 0.7); fermaImmagine(0.12); }
+    } }
+  else if (o.dj) dmg = dj.ferisci(dmg);            // il DJ: il suo VU-meter scende
   else o.health -= dmg;
   o.flash = 1; o.actor.flashHit();
   o.actor.colpito(Math.sign(o.lat - playerX) || 1, curWeapon.key === 'mace' ? 1.4 : 1);
@@ -2188,7 +2296,52 @@ function hitOpponent(o, dmg, label) {
   addPopup(o, 900, label || ('-' + Math.round(dmg)), '#ffe08a');
   const op = o.actor.group.position;
   hitSpark.burst(op.x, op.y + HORSE_HEIGHT*1.0, op.z, curWeapon.color, 10);
-  if (o.health <= 0 && !o.boss) wipe(o, 'takedown');
+  if (o.health <= 0 && !o.boss && !o.dj) wipe(o, 'takedown');
+}
+// la capriola della bomba e il muso giù della panciata: una rotazione attorno all'asse di traverso del cavallo, col perno
+// a mezza altezza (attorno ai piedi sembrava una ribaltata). update() riscrive la rotazione a ogni frame: qui si aggiunge dopo.
+const _qTuffo = new THREE.Quaternion(), _vTuffo = new THREE.Vector3(), _aTuffo = new THREE.Vector3();
+const baseModelloTuffo = new THREE.Vector3();
+let modelloTuffo = null, spostatoTuffo = false;       // il modello di cui si ricorda la posizione di riposo (può cambiare)
+function capriolaTuffo() {
+  const m = player.model; if (!m) return;
+  if (m !== modelloTuffo) { modelloTuffo = m; baseModelloTuffo.copy(m.position); spostatoTuffo = false; }
+  const ang = tuffo.capriola + tuffo.panciata;
+  if (!ang) { if (spostatoTuffo) { m.position.copy(baseModelloTuffo); spostatoTuffo = false; } else baseModelloTuffo.copy(m.position); return; }
+  spostatoTuffo = true;
+  const h = player.heading;
+  _aTuffo.set(-Math.cos(h), 0, Math.sin(h));                 // la destra del cavallo: girando di −ang il muso va giù e avanti
+  _qTuffo.setFromAxisAngle(_aTuffo, -ang);
+  m.quaternion.premultiply(_qTuffo);
+  _vTuffo.set(0, HORSE_HEIGHT * 0.55, 0);                     // il perno: la pancia
+  m.position.copy(baseModelloTuffo).add(_vTuffo).sub(_vTuffo.applyQuaternion(_qTuffo));
+}
+// gli eventi del tuffo (3d/tuffo.js): lo stacco dalla punta e l'atterraggio, a bomba o di pancia
+function tuffoEvento(ev) {
+  const pp = player.group.position;
+  if (ev.tipo === 'stacca') { addPopup(player, 1500, 'TUFFO!', '#8fe3ff'); nitro = Math.min(MAX_NITRO, nitro + 5); shake = Math.max(shake, 0.2); }
+  else if (ev.tipo === 'atterra' && ev.bomba) {
+    // LA BOMBA: chi è proprio sotto è abbattuto, chi è vicino prende una botta; la ghiaia schizza
+    const B = TUFFO.bomba; let presi = 0;
+    for (const o of opponents) {
+      if (o.state !== 'race') continue;
+      const g = Math.abs(gapTo(o.pos)), l = Math.abs(o.lat - playerX);
+      if (g < B.centro.gap && l < B.centro.lat) { hitOpponent(o, 999, 'LA BOMBA!'); presi++; }
+      else if (g < B.vicino.gap && l < B.vicino.lat) { hitOpponent(o, B.danno); o.actor.colpito(Math.sign(o.lat - playerX) || 1, 1.4); presi++; }
+    }
+    addPopup(player, 1500, presi ? 'LA BOMBA!' : 'SPLASH!', '#8fe3ff');
+    hitSpark.burst(pp.x, pp.y + 200, pp.z, 0xb8a990, 46, 1800); fendenti.onda(pp.x, pp.y, pp.z);
+    shake = Math.max(shake, presi ? 0.9 : 0.5); fermaImmagine(presi ? 0.12 : 0.05);
+  }
+  else if (ev.tipo === 'atterra') {
+    // LA PANCIATA: di pancia nella ghiaia, fa male a te
+    const P = TUFFO.panciata, passa = assorbiScudo(P.danno);
+    pHealth -= passa; speed *= P.rallenta; dmgFlash = passa > 0 ? 1 : 0.35; player.flashHit(); player.colpito(0, 1.3);
+    shake = Math.max(shake, 0.7); fermaImmagine(0.06);
+    addPopup(player, 1500, 'PANCIATA!', '#ff9a6b');
+    hitSpark.burst(pp.x, pp.y + 150, pp.z, 0xb8a990, 30, 1200);
+    if (pHealth <= 0) { pHealth = 0; onPlayerDown(); }
+  }
 }
 function wipe(o, cause) {
   if (o.state !== 'race') return;
@@ -2199,8 +2352,16 @@ function wipe(o, cause) {
     hitSpark.burst(q.x, q.y + 300, q.z, 0xd9c9a3, 18, 1400); fendenti.onda(q.x, q.y, q.z); }
   fermaImmagine(0.1);
   kills++; score += 150; nitro = Math.min(MAX_NITRO, nitro + 25);
+  // tappa 2 «Hanno fallito»: ogni rivale abbattuto si prende il timbro
+  if (game.type !== 'boss' && tappaDi(((position % TRACK_LENGTH) + TRACK_LENGTH) % TRACK_LENGTH) === 1) addPopup(o, 1300, 'FALLITO', '#e0352b');
   if (hud.stileNotifica !== 'rivale') addPopup(o, 1200, '+150', '#7fffa0');   // con lo stile «rivale» il +150 sta nella scritta
   shake = Math.max(shake, 0.7); ultimoAbbattuto = o;
+  // un boscaiolo abbattuto lascia la motosega: «te la presto» (se ce l'hai già, si ricarica)
+  if (cause === 'takedown' && temaBoscaioli()) {
+    if (curWeapon.key === 'motosega') curWeapon.uses = WEAPONS.motosega.uses;
+    else equipWeapon('motosega');
+    addPopup(player, 1600, 'TE LA PRESTO!', '#ff9a3c');
+  }
   // a ogni soglia (sempre più alta) il gioco si ferma e si sceglie UN bonus, subito
   if (kills >= sogliaBonus()) { sogliaPrec = sogliaBonus(); bonusPresi++; apriScelta(); }
   else {
@@ -2226,13 +2387,16 @@ function spawnRivali() {
   const o = opponents.find(x => x.state === 'fuori');
   if (!o) return;                                             // tutti in pista: riprova al prossimo frame
   game.prossimoRivale = game.dist + RIVALE_OGNI * (0.8 + Math.random() * 0.4);
-  const davanti = Math.random() < 0.65;                       // più spesso li raggiungi, a volte ti raggiungono
+  // più spesso li raggiungi, a volte ti raggiungono; i BOSCAIOLI della tappa 12 quasi sempre ti inseguono (3d/boscaioli.js)
+  const tema = temaBoscaioli(), davanti = Math.random() < (tema ? BOSCAIOLI.davanti : 0.65);
+  // nella tappa dei boscaioli in pista va l'uomo con la motosega al posto del cavallo (se il modello c'è)
+  if (o.umano) { const a = tema ? o.umano : o.cavallo; if (o.actor !== a) { o.actor.group.visible = false; o.actor = a; } }
   o.pos = (((position + (davanti ? 1 : -1) * (11000 + Math.random() * 5000)) % TRACK_LENGTH) + TRACK_LENGTH) % TRACK_LENGTH;
   o.prevPos = o.pos;
   o.lat = o.targetLat = o.prevLat = Math.random() * 1.6 - 0.8;
   o.hp0 = o.health = vitaRivale();
   o.spd0 = MAX_SPEED * (o.skill + Math.min(0.22, game.eventIndex * 0.025));
-  o.speed = davanti ? speed * 0.8 : speed * 1.15;
+  o.speed = davanti ? speed * 0.8 : speed * (tema ? BOSCAIOLI.rincorsa : 1.15);
   o.state = 'race'; o.atkCd = 1.5; o.laneCd = Math.random() * 2; o.flash = 0; o.spintaLat = 0;
   o.actor.rimettiInPiedi();
 }
@@ -2269,20 +2433,22 @@ function updateAI(dt) {
       }
       o.lat = limit(o.lat + (o.targetLat - o.lat) * Math.min(1, dt*1.2), -1.0, 1.0);
       o.atkCd -= dt;
-      if (Math.abs(g) < ATK_RANGE && Math.abs(o.lat - playerX) < LAT_RANGE && o.atkCd <= 0) {
+      if (Math.abs(g) < ATK_RANGE && Math.abs(o.lat - playerX) < LAT_RANGE && o.atkCd <= 0 && tuffo.quota < 500) {   // in volo non ti arrivano
         o.atkCd = 1.2 + Math.random();
         const atkDir = Math.sign(playerX - o.lat) || 1;   // il rivale scatta verso il giocatore
+        const sega = temaBoscaioli();                       // un boscaiolo: colpo di motosega
         o.actor.attacca(atkDir);
-        fendenti.colpo(o.actor, atkDir, o.stile);
+        fendenti.colpo(o.actor, atkDir, sega ? 'motosega' : o.stile);
         if (blocking) { critical = true; o.actor.colpito(-atkDir, 0.8); fendenti.parata(player, -atkDir);
                         addPopup(o, 900, 'PARATA!', '#8ff'); }
-        else { const danno = 9 + Math.random()*6, passa = assorbiScudo(danno);
+        else { const danno = (9 + Math.random()*6) * (sega ? BOSCAIOLI.danno : 1), passa = assorbiScudo(danno);
                pHealth -= passa; dmgFlash = passa > 0 ? 1 : 0.35; player.flashHit(); player.colpito(atkDir, 1);
                if (combo >= 3) hud.comboRotta();      // preso un colpo: la combo si rompe
                combo = 0;
-               shake = Math.max(shake, 0.5); addPopup(o, 900, passa > 0 ? '⚔' : 'SCUDO!', passa > 0 ? '#ff6b6b' : '#9fdcff');
+               shake = Math.max(shake, sega ? 0.65 : 0.5);
+               addPopup(o, 900, passa > 0 ? (sega ? 'TRONÇONNEUSE!' : '⚔') : 'SCUDO!', passa > 0 ? (sega ? '#ff9a3c' : '#ff6b6b') : '#9fdcff');
                const pp = player.group.position;
-               hitSpark.burst(pp.x, pp.y + HORSE_HEIGHT*1.0, pp.z, 0xff4444, 10);
+               hitSpark.burst(pp.x, pp.y + HORSE_HEIGHT*1.0, pp.z, sega ? BOSCAIOLI.arancio : 0xff4444, sega ? 22 : 10);
                if (pHealth <= 0) { pHealth = 0; onPlayerDown(); } }
       }
     }
@@ -2366,6 +2532,7 @@ const gamepad = (() => {
     pad.parata = premuto(g, B.LB);
     pad.boost  = premuto(g, B.RB);
     const scatto = b => { const ora = premuto(g, b), era = prima[b]; prima[b] = ora; return ora && !era; };
+    if (g.buttons.some((_, b) => premuto(g, b)) || Math.abs(lx) > 0.3) davanti.tocco();   // per l'inattività sui titoli
     if (scatto(B.START)) { apriMenu(); return; }    // il tasto MENU: pausa e menu (il pilota non si accende più da qui)
     if (game.state === 'bonus') {                    // menu dei bonus: croce per scegliere, A per confermare
       if (scatto(B.SX)) muoviScelta(-1);
@@ -2488,6 +2655,14 @@ function updateAutopilot(dt) {
                    halfW: AP.LARG*0.5*1.45,         // banda di sicurezza
                    hitW:  AP.LARG*0.4*1.15 });      // banda in cui l'urto avviene davvero
   }
+  // il carro del DJ (tappa 11) davanti: un ingombro largo che si muove, come un rivale grosso
+  if (dj.attivo) { const g = gapTo(dj.o.pos); if (g > 0) { const ttc = g / Math.max(projSpeed - dj.o.speed, 40);
+    if (ttc <= 2.4 || g < 14*SEGMENT_LENGTH) minacce.push({ off: dj.o.lat, speed: dj.o.speed, gap: g, ttc, halfW: DJ.carro.mezzoLargo + 0.35, hitW: DJ.carro.mezzoLargo + 0.2 }); } }
+  // lo sterco e le file di transenne (3d/scenografie.js): ostacoli fermi da schivare, non da frenare né da menare
+  for (const o of scenografie.ostacoli(gapTo)) {
+    const ttc = o.g / Math.max(projSpeed, 40);
+    if (ttc <= 2.4) minacce.push({ off: o.lat, speed: 0, gap: o.g, ttc, halfW: 0.42, hitW: 0.3, fermo: true });
+  }
   minacce.sort((a,b) => a.ttc - b.ttc);
 
   // dove saremo quando raggiungeremo `m`, se puntiamo alla corsia `c`
@@ -2526,15 +2701,16 @@ function updateAutopilot(dt) {
   // --- 6. gas e freno ---
   let gas = true, freno = false, pericolo = null;
   for (const m of minacce)
-    if (speed > m.speed && Math.abs(dove(bestX, m) - m.off) < m.hitW) { pericolo = m; break; }
+    if (!m.fermo && speed > m.speed && Math.abs(dove(bestX, m) - m.off) < m.hitW) { pericolo = m; break; }
   if (pericolo) {
     if (pericolo.ttc < AP.TTC_BRAKE) { gas = false; freno = true; }
     else if (pericolo.ttc < AP.TTC_LIFT) gas = false;
   }
 
   // --- 7. anti-incastro: se restiamo lenti dietro qualcuno, sbloccati ---
-  const incastrato = minacce.length && minacce[0].gap < 20*SEGMENT_LENGTH &&
-                     Math.abs(minacce[0].off - playerX) < minacce[0].halfW;
+  const primo = minacce.find(m => !m.fermo);          // lo sterco non incastra nessuno
+  const incastrato = primo && primo.gap < 20*SEGMENT_LENGTH &&
+                     Math.abs(primo.off - playerX) < primo.halfW;
   if (spdPct < 0.62 && incastrato) apStuck += dt; else apStuck = Math.max(0, apStuck - dt*2);
   if (apStuck > AP.STUCK_T) {
     let rSx = 0, rDx = 0;
@@ -2550,9 +2726,22 @@ function updateAutopilot(dt) {
   { const c = boss.consiglio(playerX); if (c && c.x != null) { bestX = c.x; apCommit = 0.4; svelto = true; if (c.freno) { gas = false; freno = true; } } }
 
   // la Birra davanti: il pilota la insegue (solo se non c'è un pericolo vero)
-  { const cb = birra.corsiaPerPilota(); if (cb != null && !pericolo && !(boss.attivo)) { bestX = limit(cb, -AP.EDGE, AP.EDGE); apCommit = 0.2; } }
+  // (non se la sua corsia passa sopra lo sterco: rischio() conta anche gli ostacoli fermi)
+  { const cb = birra.corsiaPerPilota(); if (cb != null && !pericolo && !(boss.attivo) && rischio(cb) < 0.05) { bestX = limit(cb, -AP.EDGE, AP.EDGE); apCommit = 0.2; } }
   // un rotolo di pluriball davanti e la barra non piena: il pilota lo prende (ha la precedenza sulla Birra)
-  { const cp = pluriball.corsiaPerPilota(); if (cp != null && !pericolo && !(boss.attivo)) { bestX = limit(cp, -AP.EDGE, AP.EDGE); apCommit = 0.2; } }
+  // un geyser davanti che sarà in eruzione quando ci arriva: il pilota passa nel suo vapore
+  { const cv = scenografie.corsiaVapore(gapTo, Math.max(speed, MAX_SPEED * 0.5), performance.now() / 1000);
+    if (cv != null && !pericolo && !(boss.attivo) && rischio(cv) < 0.05) { bestX = limit(cv, -AP.EDGE, AP.EDGE); apCommit = 0.2; } }
+  { const cp = pluriball.corsiaPerPilota(); if (cp != null && !pericolo && !(boss.attivo) && rischio(cp) < 0.05) { bestX = limit(cp, -AP.EDGE, AP.EDGE); apCommit = 0.2; } }
+  { const cr = raccolte.corsiaPerPilota(); if (cr != null && !pericolo && !(boss.attivo) && rischio(cr) < 0.05) { bestX = limit(cr, -AP.EDGE, AP.EDGE); apCommit = 0.2; } }
+  // IL TUFFO (tappa 10): va a cercare i trampolini; in volo punta il rivale dove atterrerà e fa la bomba scendendo
+  { const ct = tuffo.corsiaPerPilota(); if (ct != null && !pericolo && rischio(ct) < 0.05) { bestX = limit(ct, -AP.EDGE, AP.EDGE); apCommit = 0.3; } }
+  if (tuffo.inAria) {
+    const dove = tuffo.atterraFra(speed); let mira = null, md = 4000;
+    for (const o of opponents) if (o.state === 'race') { const d = Math.abs(gapTo(o.pos) - dove); if (d < md) { md = d; mira = o; } }
+    if (mira) { bestX = limit(mira.lat, -AP.EDGE, AP.EDGE); apCommit = 0.2; }
+    if (!tuffo.inBomba && tuffo.vy < 2500) tuffo.faiBomba();
+  }
 
   apTargetX = bestX;
   guida(bestX, gas, freno, svelto);
@@ -2569,6 +2758,11 @@ function updateAutopilot(dt) {
     if (g < ATK_RANGE*1.15 && l < LAT_RANGE*1.1) ap.parata = true;
     if (g < ATK_RANGE && l < LAT_RANGE && !bersaglio) bersaglio = o;
   }
+  if (dj.attaccabile && !bersaglio) {         // il DJ: lo mena quando è affiancato
+    const g = Math.abs(gapTo(dj.o.pos)), l = Math.abs(dj.o.lat - playerX);
+    if (g < ATK_RANGE && l < LAT_RANGE * 1.2) bersaglio = dj.o;
+  }
+  if (dj.minaccia) ap.parata = true;          // un'onda del DJ in arrivo: para
   if (boss.attaccabile) {                     // il Boss: lo mena quando è a tiro, para il morso
     if (!bersaglio && boss.aTiro(gapTo(boss.o.pos), boss.o.lat - playerX, 0, LAT_RANGE, false)) bersaglio = boss.o;
     const c = boss.consiglio(playerX);
@@ -2600,9 +2794,15 @@ function updatePhysics(dt) {
 
   // BOOST/nitro: scatto sopra la velocità massima finché c'è nitro
   const boostActive = boosting && nitro > 0;
-  const cap = MAX_SPEED * ((boostActive ? 1.35 : 1) + birra.piuVelocita);    // + BIRRA GRANDE
+  // il VAPORE dei geyser: velocità massima più alta finché dura la spinta, che sfuma alla fine (niente frenata secca)
+  if (spintaVapore > 0) spintaVapore = Math.max(0, spintaVapore - dt);
+  const piuVapore = GEYSER.spinta.piuVelocita * Math.min(1, spintaVapore / GEYSER.spinta.sfuma);
+  // il GIN TONIC del DJ battuto: un po' più veloce, ma lo sterzo balla («ma bevi poco»)
+  if (ginTonic > 0) { ginTonic = Math.max(0, ginTonic - dt); playerX += Math.sin(performance.now() / 1000 * 2.7) * DJ.ginTonic.barcolla * dt * Math.min(1, ginTonic); }
+  const piuGin = ginTonic > 0 ? DJ.ginTonic.piuVelocita * Math.min(1, ginTonic) : 0;
+  const cap = MAX_SPEED * ((boostActive ? 1.35 : 1) + birra.piuVelocita + piuVapore + piuGin);    // + BIRRA GRANDE + vapore + gin tonic
   if      (boostActive)  { speed = accel(speed, ACCEL*1.6, dt); nitro = Math.max(0, nitro - dt*32); if (nitro <= 0) boosting = false; }
-  else if (keyFaster())  speed = accel(speed, ACCEL * birra.accelMul, dt);
+  else if (keyFaster() || spintaVapore > 0) speed = accel(speed, ACCEL * birra.accelMul * (spintaVapore > 0 ? GEYSER.spinta.accel : 1), dt);
   else if (keySlower())  speed = accel(speed, BRAKING, dt);
   else                   speed = accel(speed, DECEL, dt);
 
@@ -2619,7 +2819,49 @@ function updatePhysics(dt) {
   const prev = position;
   position += speed * dt;
   game.dist += speed * dt;                   // avanzamento verso l'obiettivo dell'evento
+  // STERCO in pista (tappa 3, «Odore del buongiorno»): chi lo pesta rallenta (3d/scenografie.js)
+  if (!freeRoam && game.state === 'racing') {
+    const st = scenografie.calpesta(gapTo, playerX);
+    if (st) {
+      speed *= STERCO.rallenta; shake = Math.max(shake, 0.35);
+      hitSpark.burst(st.x, st.y + 350, st.z, 0x8fae3a, 34);          // la nuvoletta verde
+      addPopup(player, 1500, 'BUONGIORNO!', '#a8c94a');
+    }
+    // VAPORE dei geyser (tappa 9, «Quindi se è come tu dici»): l'acqua che bolle ti fa andare veloce
+    if (scenografie.vapore(gapTo, playerX, performance.now() / 1000)) {
+      spintaVapore = GEYSER.spinta.secondi; shake = Math.max(shake, 0.2); nitro = Math.min(MAX_NITRO, nitro + 8);
+      addPopup(player, 1500, 'BLUM BLUM BLUM!', '#bfefff');
+    }
+    // STRETTOIE di transenne (tappa 4, «Cantiere»): si passa a zig-zag; chi ne urta una la butta giù e rallenta
+    // IL TUFFO dai trampolini (tappa 10, «Il tuffo»): la rampa ti tiene in corsia, dalla punta dell'asse si vola; in aria un
+    // colpo fa la BOMBA (abbatte chi c'è sotto), sennò è PANCIATA. Rampa e torretta, prese di lato, fanno muro.
+    quotaPrima = tuffo.quota;
+    { const ev = tuffo.passo(dt, { playerX, speed, attivo: true });
+      if (tuffo.guida != null) playerX += (tuffo.guida - playerX) * Math.min(1, dt * TUFFO.guida);
+      const m = tuffo.muro(playerX); if (m) { playerX += m * Math.min(1, dt * 10); speed *= 0.995; }
+      if (ev) tuffoEvento(ev); }
+    // il DJ SUL CARRO (tappa 11, «Diggiei»): corre davanti, attacca con la musica, il carro fa muro, il vento delle manopole spinge
+    // nel livello del Boss («Petits Potard», il remix) il DJ torna in sella al coccodrillo: boss.sella() gli dice dove stare
+    dj.passo(dt, { attivo: game.type !== 'boss' && tappaDi(((position % TRACK_LENGTH) + TRACK_LENGTH) % TRACK_LENGTH) === DJ.tappa,
+                   sella: game.type === 'boss' && boss.attivo ? boss.sella() : null,
+                   quota: game.dist / Math.max(1, game.target), playerPos: position, playerX, speed, MAX_SPEED, a: centralina.v['mondo.dj'] });
+    playerX += dj.spintaVento() * dt;
+    { const m = dj.muro(playerX); if (m) { playerX += m * Math.min(1, dt * 10); speed *= 0.995; } }
+    const tr = scenografie.urtaTransenna(gapTo, playerX);
+    if (tr) {
+      speed *= TRANSENNE.rallenta; shake = Math.max(shake, 0.45);
+      hitSpark.burst(tr.x, tr.y + 700, tr.z, 0xf2c230, 26);
+      addPopup(player, 1500, 'LAVORI IN CORSO!', '#f2c230');
+    }
+  }
   if (game.type === 'time') game.timeLeft -= dt;
+  // tappa 8 «Il segreto del rap»: «stai andando fortissimo» quando vai a tutta, «devi andare veloce» quando così non arrivi
+  if (game.state === 'racing' && game.type !== 'boss' && tappaDi(((position % TRACK_LENGTH) + TRACK_LENGTH) % TRACK_LENGTH) === 7) {
+    scritteRapCd -= dt; fortissimoT = speed > MAX_SPEED * 0.97 ? fortissimoT + dt : 0;
+    if (scritteRapCd <= 0 && fortissimoT > 2.5) { hud.notifica('STAI ANDANDO FORTISSIMO', 'IL SEGRETO DEL RAP', { x: 0.5, y: 0.3 }); scritteRapCd = 22; }
+    else if (scritteRapCd <= 0 && game.type === 'time' && game.timeLeft < 60 && (game.target - game.dist) / Math.max(speed, 1) > game.timeLeft * 0.9) {
+      hud.notifica('DEVI ANDARE VELOCE', 'SE NON LO HAI CAPITO', { x: 0.5, y: 0.3 }); scritteRapCd = 18; }
+  }
   if (speed > 0) started = true;
   if (started) currentLapTime += dt;
   if (position >= TRACK_LENGTH) {            // traguardo (per ora punto-a-punto con wrap)
@@ -2631,6 +2873,7 @@ function updatePhysics(dt) {
   updateAI(dt);                    // rivali: rubber-band, cambio corsia, contrattacco
   if (game.type === 'boss') {      // il Boss: mosse e attacchi; il suo corpo fa muro e scosta chi ci entra
     boss.passo(dt, { playerX, speed });
+    boss.boccaDj = dj.bocca;       // «coupe le bass»: il DJ in sella toglie i bassi e il coccodrillo spalanca la bocca
     playerX = limit(playerX + boss.spinta * dt, -2.2, 2.2);
   }
   if (shake > 0)   shake   = Math.max(0, shake   - dt*2.2);
@@ -2675,6 +2918,10 @@ function setMode(mode) {
   allActors.forEach(a => { a.initModel(); a.setMode(mode); });
 }
 $('free-on').onchange   = e => setFreeRoam(e.target.checked);
+// il davanti dalla console (senza video, cioè con ?attesa=0, il loop e l'intro non ci sono: si va al menu)
+$('dv-loop').onclick   = () => { annullaRipartenza(); davanti.ok ? mostraAttesa() : mostraTitoli(); };
+$('dv-intro').onclick  = () => { annullaRipartenza(); davanti.ok ? avviaIntro() : mostraTitoli(); };
+$('dv-titoli').onclick = () => { annullaRipartenza(); davanti.ok ? mostraStart() : mostraTitoli(); };
 // — PROIEZIONE —
 $('ap-on').onchange      = e => setPilota(e.target.checked);
 $('proj-detect').onclick = () => proiezione.rileva();
@@ -2944,6 +3191,10 @@ const hitSpark = (() => {
   }
   return { burst, update };
 })();
+// I BOSCAIOLI (3d/boscaioli.js): nella tappa 12 i rivali sono cavalli scuri con la motosega in bocca, che ti inseguono
+const boscaioli = creaBoscaioli({ scene, opponents, HORSE_HEIGHT, scintille: (x, y, z, c, n) => hitSpark.burst(x, y, z, c, n) });
+function temaBoscaioli() { return game.type !== 'boss' && tappaDi(((position % TRACK_LENGTH) + TRACK_LENGTH) % TRACK_LENGTH) === BOSCAIOLI.tappa; }
+
 
 //=========================================================================
 // FENDENTI — la scia luminosa di ogni colpo, diversa per arma.
@@ -2980,6 +3231,7 @@ const fendenti = (() => {
     mace:  { r: 680,  sp: 250, a0: 1.9, a1: -0.2, col: 0xc9d3e3, dur: 0.28, forza: 1.3 },
     saber: { r: 1150, sp: 230, a0: 2.3, a1: -0.7, col: 0x5fd8ff, dur: 0.28, forza: 1.6 },
     bow:   { r: 420,  sp: 80,  a0: 1.5, a1: 0.5,  col: 0xd9b27a, dur: 0.16, forza: 1.1 },   // strattone della corda
+    motosega: { r: 1050, sp: 260, a0: 2.2, a1: -0.6, col: 0xff8a2a, dur: 0.30, forza: 1.8 },   // tappa 12: boscaioli e «te la presto»
   };
   const geoCache = {};
   function arco(st) {
@@ -3153,6 +3405,25 @@ const frecce = (() => {
 // Vive in 3d/musica.js; qui si crea e basta. Tutto ciò che va a tempo lo legge.
 //=========================================================================
 const musica = creaMusica();
+// IL DJ SUL CARRO (3d/dj.js): il boss di tappa dell'11. Le sue onde si parano; battuto, lascia il gin tonic.
+const dj = creaDj({ scene, posToWorld, gapTo, TRACK_LENGTH, ROAD_WIDTH, musica, evento(tipo, d) {
+  if (tipo === 'entra') hud.notifica('DJ!', 'QUESTA SERA SEI UN DJ', { x: 0.5, y: 0.3 });
+  else if (tipo === 'sella') hud.notifica('IL DJ E TORNATO', 'GIRAGLI LE MANOPOLE SUL DORSO', { x: 0.5, y: 0.3 });
+  else if (tipo === 'colpo' && d.tipo === 'manopole') { addPopup(player, 1300, 'MANOPOLINE!', '#ff4fb0'); shake = Math.max(shake, 0.25); }
+  else if (tipo === 'onda') {                                 // l'onda d'urto arriva sul giocatore: parata o colpo
+    const pp = player.group.position;
+    if (blocking) { addPopup(player, 1300, 'PARATA!', '#8ff'); nitro = Math.min(MAX_NITRO, nitro + 10); fendenti.parata(player, 1);
+                    hitSpark.burst(pp.x, pp.y + HORSE_HEIGHT, pp.z, 0x8fffff, 14); }
+    else { const passa = assorbiScudo(d.danno); pHealth -= passa; speed *= d.rallenta; dmgFlash = 1; player.flashHit(); player.colpito(1, 1.2);
+           shake = Math.max(shake, d.grossa ? 0.9 : 0.55); addPopup(player, 1300, d.testo || (d.grossa ? 'MAGIA!' : 'BASSI!'), d.grossa ? '#ffe14f' : '#ff4fb0');
+           hitSpark.burst(pp.x, pp.y + HORSE_HEIGHT, pp.z, d.grossa ? 0xffe14f : 0xff4fb0, 22);
+           if (pHealth <= 0) { pHealth = 0; onPlayerDown(); } }
+  }
+  else if (tipo === 'battuto') {
+    score += DJ.punti; ginTonic = DJ.ginTonic.secondi; shake = Math.max(shake, 0.6);
+    hud.notifica('SILENZIO', 'GIN TONIC - MA BEVI POCO', { x: 0.5, y: 0.3 });
+  }
+} });
 if (window.io) window.io().on('music-lan', data => musica.daRete(data));
 const pannelloMusica = collegaPannelloMusica(musica);
 const centralina = creaCentralina(musica);   // SMARMELLA 0…1: dalla musica ai parametri
@@ -3530,7 +3801,9 @@ function statoHud() {
     kmh: Math.round(speed/60), tappa: k, tappe: TAPPE.length, nomeTappa: game.type === 'boss' ? 'LIVELLO BONUS' : TAPPE[k].nome,
     birra: birra.attiva ? { t: birra.effetto / BIRRA.durata } : null,
     boss: game.type === 'boss' && boss.attivo && !freeRoam
-      ? { nome: BOSS.nome, vita: boss.vita, fase: boss.fase, avviso: boss.avviso, stordito: boss.stordito, ruggisce: boss.ruggisce, diFronte: boss.diFronte } : null,
+      ? { nome: BOSS.nome, vita: boss.vita, fase: boss.fase, avviso: boss.avviso || dj.avviso, stordito: boss.stordito, ruggisce: boss.ruggisce, diFronte: boss.diFronte,
+          potards: dj.potards }      // il DJ in sella: le sue mosse e le sue manopole nel riquadro del Boss
+      : dj.attivo && !freeRoam ? { nome: DJ.nome, vita: dj.vita, fase: 1, avviso: dj.avviso, stordito: false, ruggisce: false, vu: true } : null,
     km: Math.max(0, (FINE_VIAGGIO - position) * UNITA_KM),
     obiettivo: freeRoam ? 'MODALITA LIBERA' : objectiveText(),
     vita: Math.max(0, pHealth) / MAX_HEALTH, vitaMax: MAX_HEALTH, scudo: pluriball.scudo / PLURIBALL.max, scudoMax: PLURIBALL.max, nitro: nitro / MAX_NITRO, boost: boosting,
@@ -3884,6 +4157,8 @@ function startEvent() {
   boss.esci();
   const ev = eventFor(game.eventIndex);
   birra.nuovoEvento(ev.dist);                 // forse, in questa tappa, comparirà la Birra
+  scenografie.azzera();                       // le mongolfiere a terra tornano giù e ridecollano al passaggio
+  spintaVapore = 0; ginTonic = 0; dj.azzera(); tuffo.azzera(); quotaPrima = 0; raccolte.azzera(); fortissimoT = 0; scritteRapCd = 0;
   Object.assign(game, { type: ev.type, target: ev.dist, need: ev.need, time: ev.time, timeLeft: ev.time,
                         dist: 0, killsThisEvent: 0, state: 'racing' });
   position = prevPosition = ev.inizio; playerX = prevPlayerX = 0; speed = 0; started = true;
@@ -4017,6 +4292,8 @@ function statoScelta() {
            sotto: `TAKEDOWN ${kills} - IL PROSSIMO BONUS FRA ${costoBonus(bonusPresi)}`,
            aiuto: ap.on ? 'PILOTA AUTOMATICO: SCEGLIE DA SOLO' : 'FRECCE + INVIO - PAD: CROCE + A - CLIC' };
 }
+addEventListener('keydown', () => davanti.tocco());
+addEventListener('pointerdown', () => davanti.tocco());
 addEventListener('keydown', e => {          // Esc: il menu di pausa
   if (e.key === 'Escape' && !staScrivendo(e)) { apriMenu(); e.preventDefault(); }
 });
@@ -4100,13 +4377,15 @@ function statoPannello() {
   if (pannello.auto) note.push(pannello.auto.testo + ' FRA ' + Math.max(0, Math.ceil((pannello.scade - performance.now()) / 1000)) + ' S');
   return { titolo: pannello.titolo, occhiello: pannello.occhiello, motto: pannello.motto, motivo: pannello.motivo, righe: pannello.righe, note,
            opzioni: pannello.opzioni.map(o => ({ nome: o.nome, sotto: o.sotto, ok: o.ok, riga: o.riga })), indice: pannello.indice,
-           aiuto: pannello.aiuto || 'FRECCE + INVIO - PAD: CROCE + A - CLIC', sfondo: pannello.sfondo };
+           aiuto: pannello.aiuto || 'FRECCE + INVIO - PAD: CROCE + A - CLIC', sfondo: pannello.sfondo,
+           riserva: pannello.riserva, vuoto: pannello.vuoto, invito: pannello.invito, inFila: pannello.inFila };
 }
 // IL MENU (13 nov 2026): tasto MENU del pad (quello con le tre righe) o Esc. Mette in pausa e offre riprendi, riavvia
 // la tappa (o il Boss), riavvia il viaggio, torna ai titoli. Prima lo stesso tasto accendeva il pilota automatico:
 // ora il pilota si accende solo da tastiera (O) o dal pannello di regia.
 let primaDelMenu = null;                              // lo stato e la schermata da rimettere quando si riprende
 function apriMenu() {
+  if (['attesa', 'intro', 'start'].includes(game.state)) return scegliPannello();   // MENU/START del pad e Esc: valgono «premi»
   if (freeRoam || game.state === 'bonus' || game.state === 'titoli') return;
   if (pannello && pannello.menu) return riprendi();
   primaDelMenu = { stato: game.state, pannello };
@@ -4114,7 +4393,7 @@ function apriMenu() {
   const boss_ = game.type === 'boss', ev = eventFor(game.eventIndex);
   const opzioni = [{ nome: 'RIPRENDI >', fai: riprendi }];
   if (primaDelMenu.stato !== 'briefing') opzioni.push({ nome: boss_ ? 'RIAVVIA IL BOSS >' : 'RIAVVIA LA TAPPA >', fai: boss_ ? riprovaBoss : riprovaTappa });
-  opzioni.push({ nome: 'RIAVVIA IL VIAGGIO >', fai: resetRun }, { nome: 'TORNA AI TITOLI >', fai: mostraTitoli });
+  opzioni.push({ nome: 'RIAVVIA IL VIAGGIO >', fai: resetRun }, { nome: 'TORNA AI TITOLI >', fai: () => davanti.ok ? mostraStart() : mostraTitoli() });
   apriPannello({ titolo: 'PAUSA', menu: true, aiuto: 'MENU O ESC PER RIPRENDERE',
                  occhiello: boss_ ? 'LIVELLO BONUS - ' + BOSS.nome : `TAPPA ${ev.indice + 1} DI ${TAPPE.length} - ${ev.tappa.nome}`,
                  righe: [['VITA', Math.round(pHealth) + '/' + MAX_HEALTH], ['PUNTI', score], ['XP', game.xp]] }, opzioni);
@@ -4130,11 +4409,32 @@ function riprendi() {
     apriPannello(v, v.opzioni, v.auto, v.indice);
   }
 }
-// I TITOLI: la prima schermata, e quella a cui si torna dal menu. Per ora è il pannello dell'HUD col nome del gioco
-// (la copertina vera è ancora da fare, vedi tools/copertina).
+// IL DAVANTI (30 nov 2026): il loop aspetta che qualcuno prema (Invio, Spazio, clic, A o START del pad), l'intro si salta
+// con lo stesso tasto, i titoli aspettano «PREMI START» e aprono il menu. Il pilota automatico non tocca il loop; su titoli
+// e menu fa come prima (va avanti da solo). INATTIVO secondi senza tocchi su titoli o menu: si torna al loop.
+function mostraAttesa() {
+  primaDelMenu = null;
+  game.state = 'attesa';
+  apriPannello({ sfondo: davanti.suona('loop'), vuoto: true }, [{ nome: 'INTRO', fai: avviaIntro }]);
+}
+function avviaIntro() {
+  game.state = 'intro';
+  const v = davanti.suona('intro');
+  v.onended = () => { if (game.state === 'intro') mostraStart(); };
+  apriPannello({ sfondo: v, vuoto: true }, [{ nome: 'SALTA', fai: mostraStart }]);
+}
+function mostraStart() {
+  primaDelMenu = null;
+  const fine = game.state === 'intro' ? davanti.V.intro : null;    // finché i titoli non hanno un fotogramma resta l'ultimo dell'intro
+  game.state = 'start'; davanti.tocco();
+  const v = davanti.V.titoli; if (v.paused) davanti.suona('titoli');
+  apriPannello({ sfondo: v, riserva: fine, invito: 'PREMI START' }, [{ nome: 'START', fai: mostraTitoli }], conPilota('IL PILOTA PARTE'));
+}
+// I TITOLI: il menu. Dal 30 nov sopra il video dei titoli (su una riga in basso); con ?attesa=0 o senza video sulla
+// copertina, come prima.
 function mostraTitoli() {
   primaDelMenu = null;
-  game.state = 'titoli';
+  game.state = 'titoli'; davanti.tocco();
   const opzioni = [];
   if (game.eventIndex > 0) {
     opzioni.push({ nome: 'CONTINUA - TAPPA ' + (game.eventIndex + 1) + ' >', fai: showBriefing });
@@ -4143,7 +4443,10 @@ function mostraTitoli() {
     opzioni.push({ nome: 'PREMI PER INIZIARE >', fai: showBriefing });
   }
   opzioni.push({ nome: 'LIVELLO BONUS >', fai: startBoss });
-  apriPannello({ sfondo: imgTitoli }, opzioni, conPilota('IL PILOTA PARTE'));
+  if (davanti.ok) {
+    const v = davanti.V.titoli; if (v.paused) davanti.suona('titoli');
+    apriPannello({ sfondo: v, riserva: imgTitoli, inFila: true }, opzioni, conPilota('IL PILOTA PARTE'));
+  } else apriPannello({ sfondo: imgTitoli }, opzioni, conPilota('IL PILOTA PARTE'));
 }
 function riprovaTappa() {
   annullaRipartenza();
@@ -4201,6 +4504,8 @@ function showBriefing() {
 function begin() {                          // primo avvio, a caricamento finito
   applyUpgrades(); pHealth = MAX_HEALTH; pluriball.azzera();
   if (new URLSearchParams(location.search).get('boss')) return startBoss();   // ?boss=1: dritti al livello bonus
+  davanti.carica();                          // la vista ora ha la misura vera: il formato giusto dei video
+  if (davanti.ok) return mostraAttesa();
   mostraTitoli();
 }
 // ?spegni=nebbia,lucciole,… — per cercare a occhio un difetto di resa (es. solo in Safari): toglie dalla scena
@@ -4216,12 +4521,14 @@ function begin() {                          // primo avvio, a caricamento finito
     polvere: () => dust.puffs.forEach(p => via(p.s)), animali: () => { fauna.aggiorna = () => {}; const t = setInterval(() => { if (fauna.pronto) { fauna.aquile.forEach(o => via(o.grp)); clearInterval(t); } }, 300); },
     ovoo: () => via(paesaggio.ovoo.m), massi: () => via(paesaggio.massi.gruppo), pali: () => via(paesaggio.pali),
     alberi: () => { trees.meshes.forEach(via); trees.impostori.forEach(via); },
+    scenografie: () => scenografie.spegni(),
+    dj: () => { dj.azzera(); dj.passo = () => {}; },          // niente DJ: né il carro della tappa 11 né in sella al Boss
   };
   for (const n of spegni) { if (pezzi[n]) { pezzi[n](); console.info('spento:', n); } else console.warn('spegni: nome sconosciuto', n); }
 }
-window.cm3d = { atmosfera, fauna, dust, paesaggio, fiumeAl, get renderMode() { return renderMode; }, setMode, musica, party, centralina, smarmella, sceltaLivello, hud, statoHud, startEvent, mondo, ritmoCavalli, game, TRACK_LENGTH, MAX_SPEED, ACCEL, ATK_RANGE, LAT_RANGE, opponents, popups,
+window.cm3d = { atmosfera, fauna, scenografie, tuffo, raccolte, boscaioli, temaBoscaioli, dj, get ginTonic(){return ginTonic}, dust, paesaggio, fiumeAl, get renderMode() { return renderMode; }, setMode, musica, party, centralina, smarmella, sceltaLivello, hud, statoHud, startEvent, mondo, ritmoCavalli, game, TRACK_LENGTH, MAX_SPEED, ACCEL, ATK_RANGE, LAT_RANGE, opponents, popups,
   eventFor, gapTo, playerAttack, playerKick, camera, HORSE_HEIGHT, player, boss, BOSS, startBoss, BOSS_TRATTO, birra, BIRRA, pluriball, PLURIBALL, assorbiScudo, armi, pickups,
-  setFreeRoam, get freeRoam(){return freeRoam}, setPilota, ap, pad, proiezione, preferenze,
+  setFreeRoam, get freeRoam(){return freeRoam}, setPilota, davanti, mostraAttesa, avviaIntro, mostraStart, ap, pad, proiezione, preferenze,
   fendenti, frecce, fermaImmagine, wipe, fendentiArchi: () => fendenti.__archi || [],
   segments, pts, posToWorld, groundAt, roadDist, terrain, trees, TREE_CLEARANCE, TAPPE, tappaInizio, FINE_VIAGGIO,
   VERGE_DROP, VERGE_OUT, BANK_OUT, SEGMENT_LENGTH, ROAD_WIDTH, N,
@@ -4275,6 +4582,22 @@ function frame(now) {
   let frameDt = (now - last)/1000;
   last = now;
   if (frameDt > 0.25) frameDt = 0.25;                // dopo un tab in background non rincorrere
+  // IL DAVANTI (loop, intro, titoli, menu): il video sotto l'HUD, il mondo fermo e non disegnato
+  if (davanti.inScena(game.state)) {
+    gamepad.leggi(); musica.aggiorna(); centralina.aggiorna(frameDt, performance.now());
+    if ((game.state === 'start' || game.state === 'titoli') && davanti.fermoDa > INATTIVO) mostraAttesa();
+    if (!davanti.nero) {                                 // la tela della scena una volta nera (il video sta sopra, sull'HUD)
+      const c = renderer.getClearColor(new THREE.Color()), a = renderer.getClearAlpha();
+      renderer.setRenderTarget(null); renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.setClearColor(c, a);
+      davanti.nero = true;
+    }
+    live.update(now); combatHud.draw(frameDt);
+    hud.disegna(statoHud(), vista.W, vista.H); proiezione.disegna(); pannelloMusica.disegna(frameDt);
+    perf.ms += (performance.now() - t0 - perf.ms) * 0.1; perf.fps += (1/Math.max(frameDt, 1e-3) - perf.fps) * 0.1;
+    if (now - perf.t > 500 && perf.el) { perf.t = now; perf.el.textContent = `${perf.fps.toFixed(0)} fps · ${perf.ms.toFixed(1)} ms/frame`; }
+    return;
+  }
+  davanti.nero = false; davanti.aggiorna(game.state);
   // tempo di GIOCO: rallentato al 6% durante il fermo-immagine
   let dtG = frameDt;
   if (hitStop > 0) { hitStop -= frameDt; dtG = frameDt * 0.06; }
@@ -4306,6 +4629,9 @@ function frame(now) {
   ritmoCavalli.bps = 1 / musica.periodo;
   player.place(interpWrap(prevPosition, position, alpha),
                prevPlayerX + (playerX - prevPlayerX) * alpha);
+  // IL TUFFO: sulla rampa e in volo il cavallo sta più su; la camera lo segue un po' meno, così si sente l'altezza
+  { const q = quotaPrima + (tuffo.quota - quotaPrima) * alpha;
+    if (q > 0) { player.group.position.y += q; player.basePos.y += q * 0.85; } }
   // assetto del giocatore: punta dove va, si inclina verso l'interno, arcua il corpo
   {
     // limitata a una velocità che un cavallo può davvero avere: un salto di
@@ -4330,11 +4656,12 @@ function frame(now) {
     player.turn     += (turnTarget  - player.turn)     * kk;
   }
   player.update(dtG, sp);                             // animazioni avanzano col tempo di gioco
+  capriolaTuffo();                                    // la bomba (capriola in avanti) o la panciata (muso giù), attorno alla pancia
   prevSpeed = speed;
   // polvere ai piedi del giocatore, un po' dietro lungo la direzione di marcia
   {
     const pp = player.group.position, ph = player.heading;
-    dust.update(dtG, pp.x - Math.sin(ph)*300, pp.y, pp.z - Math.cos(ph)*300, sp, speed > 0);
+    dust.update(dtG, pp.x - Math.sin(ph)*300, pp.y, pp.z - Math.cos(ph)*300, sp, speed > 0 && tuffo.quota < 50);   // in volo niente polvere
   }
   for (const o of opponents) o.actor.group.visible = !freeRoam && o.state !== 'fuori';
   if (!freeRoam) for (const o of opponents) {
@@ -4353,12 +4680,15 @@ function frame(now) {
     o.actor.turn     += (oTurn  - o.actor.turn)     * kk;
     o.actor.update(dtG, oSp);
   }
+  dj.disegna(dtG, performance.now() / 1000, player.group.position);
+  boscaioli.aggiorna(dtG, { attivi: temaBoscaioli() && !freeRoam, giocatore: player.group.position, a: centralina.v['mondo.scenografie'], musica });
   boss.disegna(dtG, alpha);              // il Boss: i pezzi del costume seguono la strada, le gambe corrono
   birra.aggiorna(dtG, { racing: game.state === 'racing' && !freeRoam && game.type !== 'boss', dist: game.dist, resta: game.target - game.dist,
                         position, playerX, speed, giocatore: player.group.position });   // BIRRA GRANDE: pattina, si acchiappa
   pluriball.aggiorna(frameDt, { racing: !freeRoam, playerX, giocatore: player.group.position, player });   // PLURIBALL: rotoli da raccogliere, bolla attorno al protagonista
   armi.aggiorna(player, curWeapon.key);  // l'arma equipaggiata nella mano del protagonista, col fendente in corso
   updatePickups(frameDt);
+  raccolte.aggiorna(frameDt, { racing: !freeRoam && game.state === 'racing', playerX });
   hitSpark.update(dtG);                  // scintille d'impatto sui colpi
   fendenti.update(dtG);                  // scie dei colpi, onde del calcio, anelli di parata
   frecce.update(dtG);                    // frecce in volo (il danno arriva all'arrivo)
@@ -4373,6 +4703,8 @@ function frame(now) {
                    velocita: speed, giocatore: player.group.position, heading: player.heading });
   fauna.aggiorna({ posSeg: (((posRender % TRACK_LENGTH) + TRACK_LENGTH) % TRACK_LENGTH) / SEGMENT_LENGTH,
                    giocatore: player.group.position, heading: player.heading, a: centralina.v['mondo.animali'], dt: frameDt, musica });
+  scenografie.aggiorna({ posSeg: (((posRender % TRACK_LENGTH) + TRACK_LENGTH) % TRACK_LENGTH) / SEGMENT_LENGTH, tempo: performance.now() / 1000,
+                         a: centralina.v['mondo.scenografie'], musica });   // festa: ballano a tempo solo attraverso la centralina
   atmosfera.aggiorna({ cam: camera.position, tappa: tappaDi(((posRender % TRACK_LENGTH) + TRACK_LENGTH) % TRACK_LENGTH), nebbia: scene.fog.color,
                        giorno: giornoAttuale, stelleOpacita: stelle.material.opacity, musica, v: centralina.v, dt: frameDt,
                        giocatore: player.group.position, tempo: performance.now() / 1000 });

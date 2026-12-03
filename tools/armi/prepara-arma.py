@@ -117,9 +117,11 @@ def chiudi(ctr, scala):
         if im.size[0] > a.tex or im.size[1] > a.tex:
             f = a.tex / max(im.size); im.scale(max(1, int(im.size[0] * f)), max(1, int(im.size[1] * f)))
     if a.anteprima:
-        sc, cam = scena(); pallino((0, 0, 0), (1, 0.1, 0.1, 1), 0.02)
+        sc, cam = scena(); segno = pallino((0, 0, 0), (1, 0.1, 0.1, 1), 0.02)
         foglio([vista(sc, cam, ctr, (0, 1, 0), scala), vista(sc, cam, ctr, (1, 0, 0), scala), vista(sc, cam, ctr, (1, 1, 0.4), scala)],
                os.path.join(a.anteprima, nome + '-pronta.png'))
+        bpy.data.objects.remove(segno, do_unlink=True)        # il pallino dell'impugnatura serve solo alla foto: fino al 2 dic 2026
+                                                               # finiva nel GLB (sciabola, mazza, frusta, arco hanno ancora il nodo «Sphere»)
     V2 = posizioni(ob); mn, mx = V2.min(0), V2.max(0)
     print('   finale: triangoli', triangoli(ob), 'bbox Blender x,y,z', (mx - mn).round(3), 'min', mn.round(3), 'max', mx.round(3), flush=True)
     os.makedirs(os.path.dirname(os.path.abspath(a.uscita)), exist_ok=True)

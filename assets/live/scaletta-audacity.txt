@@ -1,0 +1,18 @@
+0	112	Intro
+112	288	Mongolfiero
+288	452	Hanno fallito
+452	645	(Strumentale)
+645	832	Odore del buongiorno
+832	890	(Strumentale)
+890	1038	Cantiere
+1038	1194	(Strumentale)
+1194	1359.3	Stalla alla messicana
+1375.4	1668	Bulloncino
+1668	1964	Pluriball
+1964	2038	(Strumentale)
+2038	2197	Il segreto del rap
+2197	2378.3	Quindi se è come tu dici
+2393.5	2566	Il tuffo
+2566	2761.1	Diggiei
+2780.9	2995.2	Tronçonneuse
+3014.8	3197.2	Petits Potard (remix)

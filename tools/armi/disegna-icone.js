@@ -1,7 +1,7 @@
 // LE ICONE DELLE ARMI PER L'HUD (pixel art 32x32). Disegnate a codice, non a mano: ogni icona è fatta di poche primitive
 // (curve spesse con un profilo di larghezza, linee, dischi) più un contorno automatico di 1 pixel, così si possono ritoccare
 // forma e colori senza ridisegnare pixel per pixel. Escono in assets/hud/arma-<chiave>.png (RGBA, fondo trasparente), una per
-// arma del gioco (fists, whip, mace, saber, bow), e in una tavola d'anteprima ingrandita sul blu dei riquadri dell'HUD.
+// arma del gioco (fists, whip, mace, saber, bow, motosega), e in una tavola d'anteprima ingrandita sul blu dei riquadri dell'HUD.
 //
 // uso:  node tools/armi/disegna-icone.js [cartella-anteprima]
 //
@@ -22,6 +22,7 @@ const C = Object.fromEntries(Object.entries({
   peL: '#ffd7b0', peM: '#f0b585', peD: '#c98458',
   bluL: '#3a72dc', bluM: '#1c4db0', bluD: '#082c6b',
   rosso: '#c0262e', corda: '#efe3c4', cordaD: '#b9a67a', bianco: '#ffffff',
+  arL: '#ffb347', arM: '#ff7a1a', arD: '#b84a0c', gom: '#26282e', gomL: '#4a4e58',   // la motosega: arancione e gomma nera
 }).map(([k, v]) => [k, hex(v)]));
 
 const nuova = () => Array.from({ length: N * N }, () => null);
@@ -157,7 +158,35 @@ function riduci(g) {
   return r;
 }
 
-const ICONE = { fists: pugni, whip: frusta, mace: mazza, saber: sciabola, bow: arco };
+// la MOTOSEGA (tappa 12, «Tronçonneuse»): corpo arancione in basso a sinistra, lama d'acciaio coi denti della catena verso
+// l'alto a destra, maniglia sopra e impugnatura dietro di gomma nera, due scintille in punta
+function motosega() {
+  const g = nuova();
+  // la lama: acciaio con il filo chiaro in alto e scuro in basso, punta tonda
+  const lama = [[14, 18], [21, 11], [27, 5]];
+  tratto(g, lama, 5, 5, (u, t) => (u < -0.45 ? C.ferL : u > 0.45 ? C.ferD : C.ferM));
+  disco(g, 27, 5, 2.4, C.ferM); set(g, 26, 3, C.ferL); set(g, 27, 3, C.ferL);
+  // i denti della catena: puntini scuri alternati sui due bordi della lama
+  // (sporgono di un pixel dal bordo: il contorno nero ci gira attorno e la lama diventa seghettata)
+  for (let i = 0; i <= 14; i++) {
+    const t = 0.06 + i / 14 * 0.9, p = bez(lama, t);
+    for (const s of [-3.1, 3.1]) if ((i + (s > 0 ? 1 : 0)) % 2) set(g, p[0] + s * 0.707, p[1] + s * 0.707, C.ferL);
+  }
+  // il corpo: un blocco arancione girato in diagonale, luce in alto a sinistra e ombra in basso a destra
+  linea(g, 7, 25, 13, 19, 7, C.arM);
+  linea(g, 4, 23, 10, 17, 1, C.arL); linea(g, 5, 23, 11, 17, 1, C.arL);
+  linea(g, 10, 28, 16, 22, 1, C.arD); linea(g, 9, 28, 15, 22, 1, C.arD);
+  rect(g, 8, 21, 10, 23, C.arD); set(g, 9, 22, C.gom);                         // il tappo del serbatoio
+  // la maniglia sopra (un arco di gomma) e l'impugnatura dietro
+  tratto(g, [[5, 18], [2, 11], [9, 8], [12, 15]], 2.2, 2.2, () => C.gom);
+  tratto(g, [[5, 18], [2, 11], [9, 8], [12, 15]], 1, 1, (u, t) => (t > 0.15 && t < 0.6 ? C.gomL : null));
+  linea(g, 2, 30, 6, 26, 3, C.gom); set(g, 2, 29, C.gomL); set(g, 3, 28, C.gomL);
+  // scintille in punta
+  set(g, 30, 2, C.oroL); set(g, 31, 4, C.oroL); set(g, 29, 0, C.oroM); set(g, 31, 1, C.oroM);
+  contorno(g); return g;
+}
+
+const ICONE = { fists: pugni, whip: frusta, mace: mazza, saber: sciabola, bow: arco, motosega };
 
 // ── PNG (senza dipendenze) ──────────────────────────────────────────────────
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();

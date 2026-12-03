@@ -60,7 +60,8 @@ function texAlone() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
-export function creaPluriball({ scene, posToWorld, gapTo, TRACK_LENGTH, HORSE_HEIGHT, evento }) {
+// extra: [{ da, a, n }] rotoli in più fra due posizioni di pista (la tappa 7, «Pluriball»: «c'ho milioni di scorte»)
+export function creaPluriball({ scene, posToWorld, gapTo, TRACK_LENGTH, HORSE_HEIGHT, evento, extra = [] }) {
   // ── i rotoli da raccogliere ─────────────────────────────────────────────
   let pronto = false;
   const matAlone = new THREE.SpriteMaterial({ map: texAlone(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.6 });
@@ -71,12 +72,18 @@ export function creaPluriball({ scene, posToWorld, gapTo, TRACK_LENGTH, HORSE_HE
     rotoli.push({ gr, rullo, alone, pos: ((i + 0.5) * (TRACK_LENGTH / n) + 40000) % TRACK_LENGTH, lat: Math.random() * 1.2 - 0.6,
                   active: true, respawnT: 0, preso: -1, t: Math.random() * 6 });
   }
+  for (const x of extra) for (let i = 0; i < x.n; i++) {
+    const gr = new THREE.Group(), rullo = new THREE.Group(), alone = new THREE.Sprite(matAlone);
+    alone.scale.setScalar(PLURIBALL.lungo * 2.0); gr.add(rullo, alone); gr.visible = false; scene.add(gr);
+    rotoli.push({ gr, rullo, alone, pos: (x.da + (x.a - x.da) * (i + 0.5) / x.n) % TRACK_LENGTH, lat: Math.random() * 1.2 - 0.6,
+                  active: true, respawnT: 0, preso: -1, t: Math.random() * 6 });
+  }
   new GLTFLoader().load(PLURIBALL.url, gltf => {
     const m = gltf.scene; m.scale.setScalar(K);
     m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.material.emissive = new THREE.Color(0x2f6f8f); o.material.emissiveIntensity = 0.35; } });
     for (const r of rotoli) r.rullo.add(m.clone());
     pronto = true;
-    console.log('Pluriball caricato:', PLURIBALL.url, '·', n, 'rotoli');
+    console.log('Pluriball caricato:', PLURIBALL.url, '·', rotoli.length, 'rotoli');
   }, undefined, () => console.warn('Pluriball: modello non trovato', PLURIBALL.url));
 
   // ── il protagonista avvolto: la mesh del pony, legata allo scheletro del protagonista ──

@@ -9,7 +9,7 @@ const OUT = (process.argv[2] || __dirname) + '/', pausa = ms => new Promise(r =>
   const errori = [];
   page.on('console', m => { const t = m.text(); if ((m.type() === 'error' && !/404/.test(t)) || /Pluriball/.test(t)) errori.push(m.type() + ': ' + t.slice(0, 200)); });
   page.on('pageerror', e => errori.push('PAGEERROR: ' + String(e).slice(0, 300)));
-  await page.goto('http://127.0.0.1:8902/horse-racing-3d.html', { waitUntil: 'domcontentloaded' });
+  await page.goto('http://127.0.0.1:8902/horse-racing-3d.html?attesa=0', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.cm3d && cm3d.game.state === 'titoli' && cm3d.pluriball.pronto, { timeout: 90000 });
   const gioco = await page.$('#gioco');
   await page.evaluate(() => cm3d.setMode('model'));

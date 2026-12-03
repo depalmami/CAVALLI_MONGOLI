@@ -39,6 +39,13 @@ Le impostazioni usate il 18 nov 2026 (da `Download/`):
 
 | freccia | `freccia.glb` | `--grip A --lungo 1.0 --frac 0.5 --tris 12000` (A = la coda con le penne, B = la punta: si decide con `--scegli`)         |
 | cassa   | `cassa.glb`   | `--cassa --lungo 1 --tris 12000` (nessun riorientamento: centrata, lato maggiore = 1; il gioco la porta a 520 unità e la tinge col colore dell'arma) |
+| motosega| `motosega-ondulata.glb` | `--grip A --lungo 0.9 --frac 0.12 --tris 15000` (2 dic 2026, da Tripo: lama d'acciaio e corpo di cartone, originale in `src/motosega-tripo.glb`; prima passato da `tools/tripo/srotola.mjs` e `tools/tripo/ondula-cartone.py --forma scatola --metallo colore`; A = la maniglia dietro) |
+
+La motosega (tappa 12, Tronçonneuse) è nel gioco dal 3 dic 2026. Ha la voce `POSE.motosega` in `3d/armi.js`, un segnaposto e la voce `WEAPONS.motosega` nella pagina.
+
+La prendi abbattendo un boscaiolo; gli stessi boscaioli la tengono in bocca (`3d/boscaioli.js`).
+
+**Il pallino nell'impugnatura.** Fino al 2 dic 2026, con `--anteprima`, il pallino rosso che segna l'impugnatura nella foto finiva anche nel GLB. Sciabola, mazza, frusta e arco hanno ancora un nodo «Sphere»: una pallina di 2 cm nell'origine, cioè dentro la mano. Lo script ora lo toglie prima di esportare; le quattro armi non sono state rifatte.
 
 `--gira 180` mette il filo della sciabola e il ricciolo della frusta verso l'esterno (lato destro, -X). Per l'arco `--gira 90` porta la
 corda verso il cavaliere (-Z) e i flettenti verso il bersaglio (+Z); da dietro, dritto, sarebbe una stecca, perciò in `POSE.bow` c'è

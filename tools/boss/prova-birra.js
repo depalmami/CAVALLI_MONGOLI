@@ -7,7 +7,7 @@ const OUT = __dirname + '/', pausa = ms => new Promise(r => setTimeout(r, ms));
   const errori = [];
   page.on('console', m => { const t = m.text(); if ((m.type() === 'error' && !/404/.test(t)) || /Birra/.test(t)) errori.push(m.type() + ': ' + t.slice(0, 200)); });
   page.on('pageerror', e => errori.push('PAGEERROR: ' + String(e).slice(0, 300)));
-  await page.goto('http://127.0.0.1:8902/horse-racing-3d.html?birra=1', { waitUntil: 'domcontentloaded' });
+  await page.goto('http://127.0.0.1:8902/horse-racing-3d.html?birra=1&attesa=0', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.cm3d && cm3d.game.state === 'titoli' && cm3d.birra.pronto, { timeout: 90000 });
   const gioco = await page.$('#gioco');
   const leggi = () => page.evaluate(() => { const d = cm3d.birra.dati; return { stato: d.stato, gap: Math.round(cm3d.gapTo(d.pos)), lat: +d.lat.toFixed(2), vB: Math.round(d.speed), effetto: +d.effetto.toFixed(1),
